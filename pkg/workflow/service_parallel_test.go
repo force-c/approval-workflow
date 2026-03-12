@@ -1,0 +1,78 @@
+package workflow
+
+import (
+	"context"
+	"testing"
+
+	"github.com/force-gc/approval-workflow/internal/constants"
+)
+
+// TestParallel 演示并行审批：安全和运维都完成后，流程才会结束。
+func TestParallel(t *testing.T) {
+	ctx := context.Background()
+	svc := newTestService(t)
+	suffix := uniqueSuffix(t)
+
+	securityID := "security_" + suffix
+	opsID := "ops_" + suffix
+	defCode := "resource_parallel_" + suffix
+
+	publishTestDef(t, ctx, svc, defCode, "资源开通并行流程",
+		[]Node{
+			{NodeCode: "start", NodeName: "开始", NodeType: constants.NodeTypeStart, GatewayMode: constants.GatewayModeNone, AssigneeType: constants.AssigneeTypeNone},
+			{NodeCode: "split", NodeName: "并行分叉", NodeType: constants.NodeTypeParallelGateway, GatewayMode: constants.GatewayModeSplit, AssigneeType: constants.AssigneeTypeNone},
+			{NodeCode: "security", NodeName: "安全审批", NodeType: constants.NodeTypeUserTask, GatewayMode: constants.GatewayModeNone, AssigneeType: constants.AssigneeTypeUserID, AssigneeValue: securityID},
+			{NodeCode: "ops", NodeName: "运维审批", NodeType: constants.NodeTypeUserTask, GatewayMode: constants.GatewayModeNone, AssigneeType: constants.AssigneeTypeUserID, AssigneeValue: opsID},
+			{NodeCode: "join", NodeName: "并行汇聚", NodeType: constants.NodeTypeParallelGateway, GatewayMode: constants.GatewayModeJoin, AssigneeType: constants.AssigneeTypeNone},
+			{NodeCode: "end", NodeName: "结束", NodeType: constants.NodeTypeEnd, GatewayMode: constants.GatewayModeNone, AssigneeType: constants.AssigneeTypeNone},
+		},
+		[]Edge{
+			{FromNodeCode: "start", ToNodeCode: "split", EdgeType: "normal"},
+			{FromNodeCode: "split", ToNodeCode: "security", EdgeType: "normal"},
+			{FromNodeCode: "split", ToNodeCode: "ops", EdgeType: "normal"},
+			{FromNodeCode: "security", ToNodeCode: "join", EdgeType: "normal"},
+			{FromNodeCode: "ops", ToNodeCode: "join", EdgeType: "normal"},
+			{FromNodeCode: "join", ToNodeCode: "end", EdgeType: "normal"},
+		},
+	)
+
+	instance, err := svc.StartInstance(ctx, StartInstanceInput{
+		DefCode:     defCode,
+		BusinessKey: "resource-" + suffix,
+		Title:       "生产环境资源开通-" + suffix,
+		StarterID:   "starter_" + suffix,
+		Variables: map[string]any{
+			"resource_type": "prod-env",
+		},
+	})
+	if err != nil {
+		t.Fatalf("start parallel instance: %v", err)
+	}
+
+	securityTask := mustTodo(t, ctx, svc, securityID)
+	opsTask := mustTodo(t, ctx, svc, opsID)
+
+	if err := svc.ApproveTask(ctx, ApproveTaskInput{TaskID: securityTask.ID, OperatorID: securityID}); err != nil {
+		t.Fatalf("approve security task: %v", err)
+	}
+
+	midDetail, err := svc.GetInstanceDetail(ctx, instance.ID)
+	if err != nil {
+		t.Fatalf("get middle instance detail: %v", err)
+	}
+	if midDetail.Instance.Status != constants.InstanceStatusRunning {
+		t.Fatalf("expected running instance after one branch, got %s", midDetail.Instance.Status)
+	}
+
+	if err := svc.ApproveTask(ctx, ApproveTaskInput{TaskID: opsTask.ID, OperatorID: opsID}); err != nil {
+		t.Fatalf("approve ops task: %v", err)
+	}
+
+	finalDetail, err := svc.GetInstanceDetail(ctx, instance.ID)
+	if err != nil {
+		t.Fatalf("get final instance detail: %v", err)
+	}
+	if finalDetail.Instance.Status != constants.InstanceStatusCompleted {
+		t.Fatalf("expected completed instance, got %s", finalDetail.Instance.Status)
+	}
+}
