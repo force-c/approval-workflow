@@ -11,12 +11,15 @@ import (
 // TestGateway 演示排他网关：请假天数小于 3 天直接结束，否则走老板审批。
 func TestGateway(t *testing.T) {
 	ctx := context.Background()
-	svc, _ := newTestEnv(t)
 	suffix := uniqueSuffix(t)
+	org := newFakeOrg(suffix)
+	shortLeader := org.addUser("short_leader", "短假主管")
+	longLeader := org.addUser("long_leader", "长假主管")
+	boss := org.addUser("boss", "老板")
+	shortStarter := org.addUser("short_starter", "李四")
+	longStarter := org.addUser("long_starter", "王五")
+	svc, _ := newTestEnv(t, org)
 
-	shortLeaderID := "leader_short_" + suffix
-	longLeaderID := "leader_long_" + suffix
-	bossID := "boss_" + suffix
 	defCode := "leave_gateway_" + suffix
 
 	publishTestDef(t, ctx, svc, defCode, "请假网关流程",
@@ -24,7 +27,7 @@ func TestGateway(t *testing.T) {
 			{NodeCode: "start", NodeName: "开始", NodeType: constants.NodeTypeStart, GatewayMode: constants.GatewayModeNone, AssigneeType: constants.AssigneeTypeNone},
 			{NodeCode: "leader", NodeName: "主管审批", NodeType: constants.NodeTypeUserTask, GatewayMode: constants.GatewayModeNone, AssigneeType: constants.AssigneeTypeVariable, AssigneeValue: "$leader_id"},
 			{NodeCode: "days_gate", NodeName: "天数判断", NodeType: constants.NodeTypeExclusiveGateway, GatewayMode: constants.GatewayModeNone, AssigneeType: constants.AssigneeTypeNone},
-			{NodeCode: "boss", NodeName: "老板审批", NodeType: constants.NodeTypeUserTask, GatewayMode: constants.GatewayModeNone, AssigneeType: constants.AssigneeTypeUserID, AssigneeValue: bossID},
+			{NodeCode: "boss", NodeName: "老板审批", NodeType: constants.NodeTypeUserTask, GatewayMode: constants.GatewayModeNone, AssigneeType: constants.AssigneeTypeUserID, AssigneeValue: boss.ID},
 			{NodeCode: "end", NodeName: "结束", NodeType: constants.NodeTypeEnd, GatewayMode: constants.GatewayModeNone, AssigneeType: constants.AssigneeTypeNone},
 		},
 		[]workflow.Edge{
@@ -40,9 +43,9 @@ func TestGateway(t *testing.T) {
 		DefCode:     defCode,
 		BusinessKey: "leave-short-" + suffix,
 		Title:       "短假单-" + suffix,
-		StarterID:   "lisi_" + suffix,
+		StarterID:   shortStarter.ID,
 		Variables: map[string]any{
-			"leader_id": shortLeaderID,
+			"leader_id": shortLeader.ID,
 			"days":      2,
 		},
 	})
@@ -50,11 +53,11 @@ func TestGateway(t *testing.T) {
 		t.Fatalf("start short instance: %v", err)
 	}
 
-	shortLeaderTask := mustTodo(t, ctx, svc, shortLeaderID)
-	if err := svc.ApproveTask(ctx, workflow.ApproveTaskInput{TaskID: shortLeaderTask.ID, OperatorID: shortLeaderID}); err != nil {
+	shortLeaderTask := mustTodo(t, ctx, svc, org, "short_leader")
+	if err := svc.ApproveTask(ctx, workflow.ApproveTaskInput{TaskID: shortLeaderTask.ID, OperatorID: shortLeader.ID}); err != nil {
 		t.Fatalf("approve short leader task: %v", err)
 	}
-	mustNoTodo(t, ctx, svc, bossID)
+	mustNoTodo(t, ctx, svc, org, "boss")
 
 	shortDetail, err := svc.GetInstanceDetail(ctx, shortInstance.ID)
 	if err != nil {
@@ -68,9 +71,9 @@ func TestGateway(t *testing.T) {
 		DefCode:     defCode,
 		BusinessKey: "leave-long-" + suffix,
 		Title:       "长假单-" + suffix,
-		StarterID:   "wangwu_" + suffix,
+		StarterID:   longStarter.ID,
 		Variables: map[string]any{
-			"leader_id": longLeaderID,
+			"leader_id": longLeader.ID,
 			"days":      5,
 		},
 	})
@@ -78,13 +81,13 @@ func TestGateway(t *testing.T) {
 		t.Fatalf("start long instance: %v", err)
 	}
 
-	longLeaderTask := mustTodo(t, ctx, svc, longLeaderID)
-	if err := svc.ApproveTask(ctx, workflow.ApproveTaskInput{TaskID: longLeaderTask.ID, OperatorID: longLeaderID}); err != nil {
+	longLeaderTask := mustTodo(t, ctx, svc, org, "long_leader")
+	if err := svc.ApproveTask(ctx, workflow.ApproveTaskInput{TaskID: longLeaderTask.ID, OperatorID: longLeader.ID}); err != nil {
 		t.Fatalf("approve long leader task: %v", err)
 	}
 
-	bossTask := mustTodo(t, ctx, svc, bossID)
-	if err := svc.ApproveTask(ctx, workflow.ApproveTaskInput{TaskID: bossTask.ID, OperatorID: bossID}); err != nil {
+	bossTask := mustTodo(t, ctx, svc, org, "boss")
+	if err := svc.ApproveTask(ctx, workflow.ApproveTaskInput{TaskID: bossTask.ID, OperatorID: boss.ID}); err != nil {
 		t.Fatalf("approve boss task: %v", err)
 	}
 

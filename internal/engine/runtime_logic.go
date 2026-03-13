@@ -9,7 +9,7 @@ import (
 )
 
 // handleExclusiveGateway 计算排他网关条件，只命中第一条满足条件的出边。
-func (e *Engine) handleExclusiveGateway(ctx context.Context, tx *gorm.DB, instance model.Instance, instanceNode model.InstanceNode, node model.Node) error {
+func (e *Engine) handleExclusiveGateway(ctx context.Context, tx *gorm.DB, instance model.RuInstance, instanceNode model.RuInstanceNode, node model.Node) error {
 	g, err := e.loadGraph(ctx, tx, instance.DefVersionID)
 	if err != nil {
 		return err
@@ -36,7 +36,7 @@ func (e *Engine) handleExclusiveGateway(ctx context.Context, tx *gorm.DB, instan
 }
 
 // handleParallelSplit 把并行分叉节点完成后推进到多个下游。
-func (e *Engine) handleParallelSplit(ctx context.Context, tx *gorm.DB, instance model.Instance, instanceNode model.InstanceNode, node model.Node) error {
+func (e *Engine) handleParallelSplit(ctx context.Context, tx *gorm.DB, instance model.RuInstance, instanceNode model.RuInstanceNode, node model.Node) error {
 	if err := e.completeNode(ctx, tx, instanceNode, constants.InstanceNodeStatusDone); err != nil {
 		return err
 	}
@@ -44,7 +44,7 @@ func (e *Engine) handleParallelSplit(ctx context.Context, tx *gorm.DB, instance 
 }
 
 // handleParallelJoin 在所有上游分支都完成后再继续往下推进。
-func (e *Engine) handleParallelJoin(ctx context.Context, tx *gorm.DB, instance model.Instance, instanceNode model.InstanceNode, node model.Node) error {
+func (e *Engine) handleParallelJoin(ctx context.Context, tx *gorm.DB, instance model.RuInstance, instanceNode model.RuInstanceNode, node model.Node) error {
 	g, err := e.loadGraph(ctx, tx, instance.DefVersionID)
 	if err != nil {
 		return err
@@ -54,7 +54,7 @@ func (e *Engine) handleParallelJoin(ctx context.Context, tx *gorm.DB, instance m
 	for _, edge := range incoming {
 		nodeCodes = append(nodeCodes, edge.FromNodeCode)
 	}
-	count, err := e.repos.InstanceNodes.CountCompletedByNodeCodes(ctx, tx, instance.ID, nodeCodes)
+	count, err := e.repos.RuInstanceNodes.CountCompletedByNodeCodes(ctx, tx, instance.ID, nodeCodes)
 	if err != nil {
 		return err
 	}

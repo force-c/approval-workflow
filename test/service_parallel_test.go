@@ -11,19 +11,21 @@ import (
 // TestParallel 演示并行审批：安全和运维都完成后，流程才会结束。
 func TestParallel(t *testing.T) {
 	ctx := context.Background()
-	svc, _ := newTestEnv(t)
 	suffix := uniqueSuffix(t)
+	org := newFakeOrg(suffix)
+	security := org.addUser("security", "安全审批人")
+	ops := org.addUser("ops", "运维审批人")
+	starter := org.addUser("starter", "发起人")
+	svc, _ := newTestEnv(t, org)
 
-	securityID := "security_" + suffix
-	opsID := "ops_" + suffix
 	defCode := "resource_parallel_" + suffix
 
 	publishTestDef(t, ctx, svc, defCode, "资源开通并行流程",
 		[]workflow.Node{
 			{NodeCode: "start", NodeName: "开始", NodeType: constants.NodeTypeStart, GatewayMode: constants.GatewayModeNone, AssigneeType: constants.AssigneeTypeNone},
 			{NodeCode: "split", NodeName: "并行分叉", NodeType: constants.NodeTypeParallelGateway, GatewayMode: constants.GatewayModeSplit, AssigneeType: constants.AssigneeTypeNone},
-			{NodeCode: "security", NodeName: "安全审批", NodeType: constants.NodeTypeUserTask, GatewayMode: constants.GatewayModeNone, AssigneeType: constants.AssigneeTypeUserID, AssigneeValue: securityID},
-			{NodeCode: "ops", NodeName: "运维审批", NodeType: constants.NodeTypeUserTask, GatewayMode: constants.GatewayModeNone, AssigneeType: constants.AssigneeTypeUserID, AssigneeValue: opsID},
+			{NodeCode: "security", NodeName: "安全审批", NodeType: constants.NodeTypeUserTask, GatewayMode: constants.GatewayModeNone, AssigneeType: constants.AssigneeTypeUserID, AssigneeValue: security.ID},
+			{NodeCode: "ops", NodeName: "运维审批", NodeType: constants.NodeTypeUserTask, GatewayMode: constants.GatewayModeNone, AssigneeType: constants.AssigneeTypeUserID, AssigneeValue: ops.ID},
 			{NodeCode: "join", NodeName: "并行汇聚", NodeType: constants.NodeTypeParallelGateway, GatewayMode: constants.GatewayModeJoin, AssigneeType: constants.AssigneeTypeNone},
 			{NodeCode: "end", NodeName: "结束", NodeType: constants.NodeTypeEnd, GatewayMode: constants.GatewayModeNone, AssigneeType: constants.AssigneeTypeNone},
 		},
@@ -41,7 +43,7 @@ func TestParallel(t *testing.T) {
 		DefCode:     defCode,
 		BusinessKey: "resource-" + suffix,
 		Title:       "生产环境资源开通-" + suffix,
-		StarterID:   "starter_" + suffix,
+		StarterID:   starter.ID,
 		Variables: map[string]any{
 			"resource_type": "prod-env",
 		},
@@ -50,10 +52,10 @@ func TestParallel(t *testing.T) {
 		t.Fatalf("start parallel instance: %v", err)
 	}
 
-	securityTask := mustTodo(t, ctx, svc, securityID)
-	opsTask := mustTodo(t, ctx, svc, opsID)
+	securityTask := mustTodo(t, ctx, svc, org, "security")
+	opsTask := mustTodo(t, ctx, svc, org, "ops")
 
-	if err := svc.ApproveTask(ctx, workflow.ApproveTaskInput{TaskID: securityTask.ID, OperatorID: securityID}); err != nil {
+	if err := svc.ApproveTask(ctx, workflow.ApproveTaskInput{TaskID: securityTask.ID, OperatorID: security.ID}); err != nil {
 		t.Fatalf("approve security task: %v", err)
 	}
 
@@ -65,7 +67,7 @@ func TestParallel(t *testing.T) {
 		t.Fatalf("expected running instance after one branch, got %s", midDetail.Instance.Status)
 	}
 
-	if err := svc.ApproveTask(ctx, workflow.ApproveTaskInput{TaskID: opsTask.ID, OperatorID: opsID}); err != nil {
+	if err := svc.ApproveTask(ctx, workflow.ApproveTaskInput{TaskID: opsTask.ID, OperatorID: ops.ID}); err != nil {
 		t.Fatalf("approve ops task: %v", err)
 	}
 

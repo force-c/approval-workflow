@@ -15,7 +15,7 @@ func (e *Engine) StartInstance(ctx context.Context, in model.StartInstanceInput)
 		return model.Instance{}, model.ErrInvalidArgument
 	}
 
-	var out model.Instance
+	var out model.RuInstance
 	err := e.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
 		def, err := e.repos.Defs.GetByCode(ctx, tx, in.DefCode)
 		if err != nil {
@@ -34,7 +34,7 @@ func (e *Engine) StartInstance(ctx context.Context, in model.StartInstanceInput)
 			return err
 		}
 
-		instance, err := e.repos.Instances.Create(ctx, tx, model.Instance{
+		instance, err := e.repos.RuInstances.Create(ctx, tx, model.RuInstance{
 			DefID:            def.ID,
 			DefVersionID:     version.ID,
 			DefCode:          def.Code,
@@ -45,8 +45,8 @@ func (e *Engine) StartInstance(ctx context.Context, in model.StartInstanceInput)
 			StarterID:        in.StarterID,
 			StarterName:      in.StarterName,
 			Status:           constants.InstanceStatusRunning,
-			CurrentNodeCodes: []string{},
-			Variables:        in.Variables,
+			CurrentNodeCodes: model.JSONStrings{},
+			Variables:        model.JSONMap(in.Variables),
 			StartedAt:        time.Now(),
 		})
 		if err != nil {
@@ -58,7 +58,7 @@ func (e *Engine) StartInstance(ctx context.Context, in model.StartInstanceInput)
 		}
 
 		// 重新读取一次，拿到推进后的当前节点状态。
-		out, err = e.repos.Instances.GetByID(ctx, tx, instance.ID)
+		out, err = e.repos.RuInstances.GetByID(ctx, tx, instance.ID)
 		return err
 	})
 	if err != nil {
@@ -68,43 +68,407 @@ func (e *Engine) StartInstance(ctx context.Context, in model.StartInstanceInput)
 	if e.logger != nil {
 		e.logger.Infow(ctx, "workflow.instance.started", "instance_id", out.ID, "def_code", out.DefCode)
 	}
-	return out, nil
+	return toInstance(out), nil
 }
 
 // GetInstanceDetail 查询实例运行明细。
 func (e *Engine) GetInstanceDetail(ctx context.Context, instanceID int64) (model.InstanceDetail, error) {
-	instance, err := e.repos.Instances.GetByID(ctx, e.db, instanceID)
+	if instance, err := e.repos.RuInstances.GetByID(ctx, e.db, instanceID); err == nil {
+		nodes, err := e.repos.RuInstanceNodes.ListByInstanceID(ctx, e.db, instanceID)
+		if err != nil {
+			return model.InstanceDetail{}, err
+		}
+		tasks, err := e.repos.RuTasks.ListByInstanceID(ctx, e.db, instanceID)
+		if err != nil {
+			return model.InstanceDetail{}, err
+		}
+		transitions, err := e.repos.RuTransitions.ListByInstanceID(ctx, e.db, instanceID)
+		if err != nil {
+			return model.InstanceDetail{}, err
+		}
+		return model.InstanceDetail{
+			Instance:    toInstance(instance),
+			Nodes:       toInstanceNodesFromRu(nodes),
+			Tasks:       toTasksFromRu(tasks),
+			Transitions: toTransitionsFromRu(transitions),
+		}, nil
+	} else if err != model.ErrInstanceNotFound {
+		return model.InstanceDetail{}, err
+	}
+
+	instance, err := e.repos.HiInstances.GetByID(ctx, e.db, instanceID)
 	if err != nil {
 		return model.InstanceDetail{}, err
 	}
-	nodes, err := e.repos.InstanceNodes.ListByInstanceID(ctx, e.db, instanceID)
+	nodes, err := e.repos.HiInstanceNodes.ListByInstanceID(ctx, e.db, instanceID)
 	if err != nil {
 		return model.InstanceDetail{}, err
 	}
-	tasks, err := e.repos.Tasks.ListByInstanceID(ctx, e.db, instanceID)
+	tasks, err := e.repos.HiTasks.ListByInstanceID(ctx, e.db, instanceID)
 	if err != nil {
 		return model.InstanceDetail{}, err
 	}
-	transitions, err := e.repos.Transitions.ListByInstanceID(ctx, e.db, instanceID)
+	transitions, err := e.repos.HiTransitions.ListByInstanceID(ctx, e.db, instanceID)
 	if err != nil {
 		return model.InstanceDetail{}, err
 	}
 	return model.InstanceDetail{
-		Instance:    instance,
-		Nodes:       nodes,
-		Tasks:       tasks,
-		Transitions: transitions,
+		Instance:    toInstanceFromHi(instance),
+		Nodes:       toInstanceNodesFromHi(nodes),
+		Tasks:       toTasksFromHi(tasks),
+		Transitions: toTransitionsFromHi(transitions),
 	}, nil
 }
 
 // finishInstance 把实例推进到完成态并清空当前活跃节点。
-func (e *Engine) finishInstance(ctx context.Context, tx *gorm.DB, instance model.Instance, instanceNode model.InstanceNode) error {
+func (e *Engine) finishInstance(ctx context.Context, tx *gorm.DB, instance model.RuInstance, instanceNode model.RuInstanceNode) error {
 	if err := e.completeNode(ctx, tx, instanceNode, constants.InstanceNodeStatusDone); err != nil {
 		return err
 	}
 	now := time.Now()
 	instance.Status = constants.InstanceStatusCompleted
-	instance.CurrentNodeCodes = []string{}
+	instance.CurrentNodeCodes = model.JSONStrings{}
 	instance.EndedAt = &now
-	return e.repos.Instances.Update(ctx, tx, instance)
+	if err := e.repos.RuInstances.Update(ctx, tx, instance); err != nil {
+		return err
+	}
+	return e.archiveInstance(ctx, tx, instance.ID)
+}
+
+// archiveInstance 把结束实例从运行时表迁移到历史表。
+func (e *Engine) archiveInstance(ctx context.Context, tx *gorm.DB, instanceID int64) error {
+	instance, err := e.repos.RuInstances.GetByID(ctx, tx, instanceID)
+	if err != nil {
+		return err
+	}
+	nodes, err := e.repos.RuInstanceNodes.ListByInstanceID(ctx, tx, instanceID)
+	if err != nil {
+		return err
+	}
+	tasks, err := e.repos.RuTasks.ListByInstanceID(ctx, tx, instanceID)
+	if err != nil {
+		return err
+	}
+	transitions, err := e.repos.RuTransitions.ListByInstanceID(ctx, tx, instanceID)
+	if err != nil {
+		return err
+	}
+
+	now := time.Now()
+	if _, err := e.repos.HiInstances.Create(ctx, tx, model.HiInstance{
+		ID:               instance.ID,
+		DefID:            instance.DefID,
+		DefVersionID:     instance.DefVersionID,
+		DefCode:          instance.DefCode,
+		DefName:          instance.DefName,
+		VersionNo:        instance.VersionNo,
+		BusinessKey:      instance.BusinessKey,
+		Title:            instance.Title,
+		StarterID:        instance.StarterID,
+		StarterName:      instance.StarterName,
+		Status:           instance.Status,
+		CurrentNodeCodes: instance.CurrentNodeCodes,
+		Variables:        instance.Variables,
+		StartedAt:        instance.StartedAt,
+		EndedAt:          instance.EndedAt,
+		CreatedAt:        instance.CreatedAt,
+		UpdatedAt:        instance.UpdatedAt,
+		ArchivedAt:       &now,
+	}); err != nil {
+		return err
+	}
+	if err := e.repos.HiInstanceNodes.BatchCreate(ctx, tx, toHiInstanceNodes(nodes, &now)); err != nil {
+		return err
+	}
+	if err := e.repos.HiTasks.BatchCreate(ctx, tx, toHiTasks(tasks, &now)); err != nil {
+		return err
+	}
+	if err := e.repos.HiTransitions.BatchCreate(ctx, tx, toHiTransitions(transitions, &now)); err != nil {
+		return err
+	}
+	if err := e.repos.RuTasks.DeleteByInstanceID(ctx, tx, instanceID); err != nil {
+		return err
+	}
+	if err := e.repos.RuTransitions.DeleteByInstanceID(ctx, tx, instanceID); err != nil {
+		return err
+	}
+	if err := e.repos.RuInstanceNodes.DeleteByInstanceID(ctx, tx, instanceID); err != nil {
+		return err
+	}
+	return e.repos.RuInstances.DeleteByID(ctx, tx, instanceID)
+}
+
+func toHiInstanceNodes(items []model.RuInstanceNode, archivedAt *time.Time) []model.HiInstanceNode {
+	out := make([]model.HiInstanceNode, 0, len(items))
+	for _, item := range items {
+		out = append(out, model.HiInstanceNode{
+			ID:            item.ID,
+			InstanceID:    item.InstanceID,
+			DefVersionID:  item.DefVersionID,
+			NodeCode:      item.NodeCode,
+			NodeName:      item.NodeName,
+			NodeType:      item.NodeType,
+			FromNodeCode:  item.FromNodeCode,
+			Status:        item.Status,
+			NodeVariables: item.NodeVariables,
+			TokenNo:       item.TokenNo,
+			BatchNo:       item.BatchNo,
+			ActivatedAt:   item.ActivatedAt,
+			FinishedAt:    item.FinishedAt,
+			CreatedAt:     item.CreatedAt,
+			UpdatedAt:     item.UpdatedAt,
+			ArchivedAt:    archivedAt,
+		})
+	}
+	return out
+}
+
+func toHiTasks(items []model.RuTask, archivedAt *time.Time) []model.HiTask {
+	out := make([]model.HiTask, 0, len(items))
+	for _, item := range items {
+		out = append(out, model.HiTask{
+			ID:             item.ID,
+			InstanceID:     item.InstanceID,
+			InstanceNodeID: item.InstanceNodeID,
+			DefVersionID:   item.DefVersionID,
+			NodeCode:       item.NodeCode,
+			NodeName:       item.NodeName,
+			TaskName:       item.TaskName,
+			AssignmentMode: item.AssignmentMode,
+			AssigneeID:     item.AssigneeID,
+			AssigneeName:   item.AssigneeName,
+			CandidateUsers: item.CandidateUsers,
+			CandidateRoles: item.CandidateRoles,
+			TaskStatus:     item.TaskStatus,
+			ActionType:     item.ActionType,
+			Comment:        item.Comment,
+			FromNodeCode:   item.FromNodeCode,
+			BatchNo:        item.BatchNo,
+			IsActive:       item.IsActive,
+			ClaimedAt:      item.ClaimedAt,
+			FinishedAt:     item.FinishedAt,
+			CreatedAt:      item.CreatedAt,
+			UpdatedAt:      item.UpdatedAt,
+			ArchivedAt:     archivedAt,
+		})
+	}
+	return out
+}
+
+func toHiTransitions(items []model.RuTransition, archivedAt *time.Time) []model.HiTransition {
+	out := make([]model.HiTransition, 0, len(items))
+	for _, item := range items {
+		out = append(out, model.HiTransition{
+			ID:                item.ID,
+			InstanceID:        item.InstanceID,
+			InstanceNodeID:    item.InstanceNodeID,
+			TaskID:            item.TaskID,
+			TransitionType:    item.TransitionType,
+			FromNodeCode:      item.FromNodeCode,
+			ToNodeCode:        item.ToNodeCode,
+			OperatorID:        item.OperatorID,
+			OperatorName:      item.OperatorName,
+			Comment:           item.Comment,
+			VariablesSnapshot: item.VariablesSnapshot,
+			CreatedAt:         item.CreatedAt,
+			ArchivedAt:        archivedAt,
+		})
+	}
+	return out
+}
+
+func toInstance(item model.RuInstance) model.Instance {
+	return model.Instance{
+		ID:               item.ID,
+		DefID:            item.DefID,
+		DefVersionID:     item.DefVersionID,
+		DefCode:          item.DefCode,
+		DefName:          item.DefName,
+		VersionNo:        item.VersionNo,
+		BusinessKey:      item.BusinessKey,
+		Title:            item.Title,
+		StarterID:        item.StarterID,
+		StarterName:      item.StarterName,
+		Status:           item.Status,
+		CurrentNodeCodes: []string(item.CurrentNodeCodes),
+		Variables:        map[string]any(item.Variables),
+		StartedAt:        item.StartedAt,
+		EndedAt:          item.EndedAt,
+		CreatedAt:        item.CreatedAt,
+		UpdatedAt:        item.UpdatedAt,
+	}
+}
+
+func toInstanceFromHi(item model.HiInstance) model.Instance {
+	return model.Instance{
+		ID:               item.ID,
+		DefID:            item.DefID,
+		DefVersionID:     item.DefVersionID,
+		DefCode:          item.DefCode,
+		DefName:          item.DefName,
+		VersionNo:        item.VersionNo,
+		BusinessKey:      item.BusinessKey,
+		Title:            item.Title,
+		StarterID:        item.StarterID,
+		StarterName:      item.StarterName,
+		Status:           item.Status,
+		CurrentNodeCodes: []string(item.CurrentNodeCodes),
+		Variables:        map[string]any(item.Variables),
+		StartedAt:        item.StartedAt,
+		EndedAt:          item.EndedAt,
+		CreatedAt:        item.CreatedAt,
+		UpdatedAt:        item.UpdatedAt,
+	}
+}
+
+func toInstanceNodesFromRu(items []model.RuInstanceNode) []model.InstanceNode {
+	out := make([]model.InstanceNode, 0, len(items))
+	for _, item := range items {
+		out = append(out, model.InstanceNode{
+			ID:            item.ID,
+			InstanceID:    item.InstanceID,
+			DefVersionID:  item.DefVersionID,
+			NodeCode:      item.NodeCode,
+			NodeName:      item.NodeName,
+			NodeType:      item.NodeType,
+			FromNodeCode:  item.FromNodeCode,
+			Status:        item.Status,
+			NodeVariables: map[string]any(item.NodeVariables),
+			TokenNo:       item.TokenNo,
+			BatchNo:       item.BatchNo,
+			ActivatedAt:   item.ActivatedAt,
+			FinishedAt:    item.FinishedAt,
+			CreatedAt:     item.CreatedAt,
+			UpdatedAt:     item.UpdatedAt,
+		})
+	}
+	return out
+}
+
+func toInstanceNodesFromHi(items []model.HiInstanceNode) []model.InstanceNode {
+	out := make([]model.InstanceNode, 0, len(items))
+	for _, item := range items {
+		out = append(out, model.InstanceNode{
+			ID:            item.ID,
+			InstanceID:    item.InstanceID,
+			DefVersionID:  item.DefVersionID,
+			NodeCode:      item.NodeCode,
+			NodeName:      item.NodeName,
+			NodeType:      item.NodeType,
+			FromNodeCode:  item.FromNodeCode,
+			Status:        item.Status,
+			NodeVariables: map[string]any(item.NodeVariables),
+			TokenNo:       item.TokenNo,
+			BatchNo:       item.BatchNo,
+			ActivatedAt:   item.ActivatedAt,
+			FinishedAt:    item.FinishedAt,
+			CreatedAt:     item.CreatedAt,
+			UpdatedAt:     item.UpdatedAt,
+		})
+	}
+	return out
+}
+
+func toTasksFromRu(items []model.RuTask) []model.Task {
+	out := make([]model.Task, 0, len(items))
+	for _, item := range items {
+		out = append(out, model.Task{
+			ID:             item.ID,
+			InstanceID:     item.InstanceID,
+			InstanceNodeID: item.InstanceNodeID,
+			DefVersionID:   item.DefVersionID,
+			NodeCode:       item.NodeCode,
+			NodeName:       item.NodeName,
+			TaskName:       item.TaskName,
+			AssignmentMode: item.AssignmentMode,
+			AssigneeID:     item.AssigneeID,
+			AssigneeName:   item.AssigneeName,
+			CandidateUsers: []string(item.CandidateUsers),
+			CandidateRoles: []string(item.CandidateRoles),
+			TaskStatus:     item.TaskStatus,
+			ActionType:     item.ActionType,
+			Comment:        item.Comment,
+			FromNodeCode:   item.FromNodeCode,
+			BatchNo:        item.BatchNo,
+			IsActive:       item.IsActive,
+			ClaimedAt:      item.ClaimedAt,
+			FinishedAt:     item.FinishedAt,
+			CreatedAt:      item.CreatedAt,
+			UpdatedAt:      item.UpdatedAt,
+		})
+	}
+	return out
+}
+
+func toTasksFromHi(items []model.HiTask) []model.Task {
+	out := make([]model.Task, 0, len(items))
+	for _, item := range items {
+		out = append(out, model.Task{
+			ID:             item.ID,
+			InstanceID:     item.InstanceID,
+			InstanceNodeID: item.InstanceNodeID,
+			DefVersionID:   item.DefVersionID,
+			NodeCode:       item.NodeCode,
+			NodeName:       item.NodeName,
+			TaskName:       item.TaskName,
+			AssignmentMode: item.AssignmentMode,
+			AssigneeID:     item.AssigneeID,
+			AssigneeName:   item.AssigneeName,
+			CandidateUsers: []string(item.CandidateUsers),
+			CandidateRoles: []string(item.CandidateRoles),
+			TaskStatus:     item.TaskStatus,
+			ActionType:     item.ActionType,
+			Comment:        item.Comment,
+			FromNodeCode:   item.FromNodeCode,
+			BatchNo:        item.BatchNo,
+			IsActive:       item.IsActive,
+			ClaimedAt:      item.ClaimedAt,
+			FinishedAt:     item.FinishedAt,
+			CreatedAt:      item.CreatedAt,
+			UpdatedAt:      item.UpdatedAt,
+		})
+	}
+	return out
+}
+
+func toTransitionsFromRu(items []model.RuTransition) []model.Transition {
+	out := make([]model.Transition, 0, len(items))
+	for _, item := range items {
+		out = append(out, model.Transition{
+			ID:                item.ID,
+			InstanceID:        item.InstanceID,
+			InstanceNodeID:    item.InstanceNodeID,
+			TaskID:            item.TaskID,
+			TransitionType:    item.TransitionType,
+			FromNodeCode:      item.FromNodeCode,
+			ToNodeCode:        item.ToNodeCode,
+			OperatorID:        item.OperatorID,
+			OperatorName:      item.OperatorName,
+			Comment:           item.Comment,
+			VariablesSnapshot: map[string]any(item.VariablesSnapshot),
+			CreatedAt:         item.CreatedAt,
+		})
+	}
+	return out
+}
+
+func toTransitionsFromHi(items []model.HiTransition) []model.Transition {
+	out := make([]model.Transition, 0, len(items))
+	for _, item := range items {
+		out = append(out, model.Transition{
+			ID:                item.ID,
+			InstanceID:        item.InstanceID,
+			InstanceNodeID:    item.InstanceNodeID,
+			TaskID:            item.TaskID,
+			TransitionType:    item.TransitionType,
+			FromNodeCode:      item.FromNodeCode,
+			ToNodeCode:        item.ToNodeCode,
+			OperatorID:        item.OperatorID,
+			OperatorName:      item.OperatorName,
+			Comment:           item.Comment,
+			VariablesSnapshot: map[string]any(item.VariablesSnapshot),
+			CreatedAt:         item.CreatedAt,
+		})
+	}
+	return out
 }

@@ -21,8 +21,10 @@ type (
 	CreateDefInput     = model.CreateDefInput
 	PublishDefInput    = model.PublishDefInput
 	StartInstanceInput = model.StartInstanceInput
+	ClaimTaskInput     = model.ClaimTaskInput
 	ApproveTaskInput   = model.ApproveTaskInput
 	RejectTaskInput    = model.RejectTaskInput
+	ListTodoTasksInput = model.ListTodoTasksInput
 )
 
 // Service 定义工作流库对宿主暴露的主接口。
@@ -30,10 +32,11 @@ type Service interface {
 	CreateDef(ctx context.Context, in CreateDefInput) (Def, error)
 	PublishDef(ctx context.Context, in PublishDefInput) (DefVersion, error)
 	StartInstance(ctx context.Context, in StartInstanceInput) (Instance, error)
+	ClaimTask(ctx context.Context, in ClaimTaskInput) error
 	ApproveTask(ctx context.Context, in ApproveTaskInput) error
 	RejectTask(ctx context.Context, in RejectTaskInput) error
 	GetInstanceDetail(ctx context.Context, instanceID int64) (InstanceDetail, error)
-	ListTodoTasks(ctx context.Context, assigneeID string) ([]Task, error)
+	ListTodoTasks(ctx context.Context, in ListTodoTasksInput) ([]Task, error)
 }
 
 type service struct {
@@ -72,6 +75,10 @@ func (s *service) StartInstance(ctx context.Context, in StartInstanceInput) (Ins
 	return s.engine.StartInstance(ctx, in)
 }
 
+func (s *service) ClaimTask(ctx context.Context, in ClaimTaskInput) error {
+	return s.engine.ClaimTask(ctx, in)
+}
+
 func (s *service) ApproveTask(ctx context.Context, in ApproveTaskInput) error {
 	return s.engine.ApproveTask(ctx, in)
 }
@@ -84,6 +91,6 @@ func (s *service) GetInstanceDetail(ctx context.Context, instanceID int64) (Inst
 	return s.engine.GetInstanceDetail(ctx, instanceID)
 }
 
-func (s *service) ListTodoTasks(ctx context.Context, assigneeID string) ([]Task, error) {
-	return s.engine.ListTodoTasks(ctx, assigneeID)
+func (s *service) ListTodoTasks(ctx context.Context, in ListTodoTasksInput) ([]Task, error) {
+	return s.engine.ListTodoTasks(ctx, in)
 }

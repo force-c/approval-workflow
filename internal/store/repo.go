@@ -32,60 +32,88 @@ type EdgeRepository interface {
 	ListByVersionID(ctx context.Context, tx *gorm.DB, versionID int64) ([]model.Edge, error)
 }
 
-type InstanceRepository interface {
-	Create(ctx context.Context, tx *gorm.DB, in model.Instance) (model.Instance, error)
-	Update(ctx context.Context, tx *gorm.DB, in model.Instance) error
-	GetByID(ctx context.Context, tx *gorm.DB, id int64) (model.Instance, error)
+type RuInstanceRepository interface {
+	Create(ctx context.Context, tx *gorm.DB, in model.RuInstance) (model.RuInstance, error)
+	Update(ctx context.Context, tx *gorm.DB, in model.RuInstance) error
+	GetByID(ctx context.Context, tx *gorm.DB, id int64) (model.RuInstance, error)
+	DeleteByID(ctx context.Context, tx *gorm.DB, id int64) error
 }
 
-type InstanceNodeRepository interface {
-	Create(ctx context.Context, tx *gorm.DB, in model.InstanceNode) (model.InstanceNode, error)
-	Update(ctx context.Context, tx *gorm.DB, in model.InstanceNode) error
-	GetByID(ctx context.Context, tx *gorm.DB, id int64) (model.InstanceNode, error)
-	ListByInstanceID(ctx context.Context, tx *gorm.DB, instanceID int64) ([]model.InstanceNode, error)
+type HiInstanceRepository interface {
+	Create(ctx context.Context, tx *gorm.DB, in model.HiInstance) (model.HiInstance, error)
+	GetByID(ctx context.Context, tx *gorm.DB, id int64) (model.HiInstance, error)
+}
+
+type RuInstanceNodeRepository interface {
+	Create(ctx context.Context, tx *gorm.DB, in model.RuInstanceNode) (model.RuInstanceNode, error)
+	Update(ctx context.Context, tx *gorm.DB, in model.RuInstanceNode) error
+	GetByID(ctx context.Context, tx *gorm.DB, id int64) (model.RuInstanceNode, error)
+	ListByInstanceID(ctx context.Context, tx *gorm.DB, instanceID int64) ([]model.RuInstanceNode, error)
 	CountCompletedByNodeCodes(ctx context.Context, tx *gorm.DB, instanceID int64, nodeCodes []string) (int64, error)
+	DeleteByInstanceID(ctx context.Context, tx *gorm.DB, instanceID int64) error
 }
 
-type TaskRepository interface {
-	CreateBatch(ctx context.Context, tx *gorm.DB, tasks []model.Task) ([]model.Task, error)
-	GetByID(ctx context.Context, tx *gorm.DB, id int64) (model.Task, error)
-	Update(ctx context.Context, tx *gorm.DB, in model.Task) error
-	ListTodoByAssignee(ctx context.Context, tx *gorm.DB, assigneeID string) ([]model.Task, error)
-	ListByInstanceID(ctx context.Context, tx *gorm.DB, instanceID int64) ([]model.Task, error)
+type HiInstanceNodeRepository interface {
+	BatchCreate(ctx context.Context, tx *gorm.DB, nodes []model.HiInstanceNode) error
+	ListByInstanceID(ctx context.Context, tx *gorm.DB, instanceID int64) ([]model.HiInstanceNode, error)
 }
 
-type TransitionRepository interface {
-	Create(ctx context.Context, tx *gorm.DB, in model.Transition) (model.Transition, error)
-	ListByInstanceID(ctx context.Context, tx *gorm.DB, instanceID int64) ([]model.Transition, error)
+type RuTaskRepository interface {
+	CreateBatch(ctx context.Context, tx *gorm.DB, tasks []model.RuTask) ([]model.RuTask, error)
+	GetByID(ctx context.Context, tx *gorm.DB, id int64) (model.RuTask, error)
+	Claim(ctx context.Context, tx *gorm.DB, taskID int64, operatorID string, operatorName string, claimedAt any) (bool, error)
+	Complete(ctx context.Context, tx *gorm.DB, taskID int64, operatorID string, taskStatus string, actionType string, comment string, finishedAt any) (bool, error)
+	Update(ctx context.Context, tx *gorm.DB, in model.RuTask) error
+	ListPendingByUserOrDynamic(ctx context.Context, tx *gorm.DB, userID string) ([]model.RuTask, error)
+	ListByInstanceID(ctx context.Context, tx *gorm.DB, instanceID int64) ([]model.RuTask, error)
+	DeleteByInstanceID(ctx context.Context, tx *gorm.DB, instanceID int64) error
 }
 
-type TaskHistoryRepository interface {
-	Create(ctx context.Context, tx *gorm.DB, in model.TaskHistory) (model.TaskHistory, error)
+type HiTaskRepository interface {
+	BatchCreate(ctx context.Context, tx *gorm.DB, tasks []model.HiTask) error
+	ListByInstanceID(ctx context.Context, tx *gorm.DB, instanceID int64) ([]model.HiTask, error)
+}
+
+type RuTransitionRepository interface {
+	Create(ctx context.Context, tx *gorm.DB, in model.RuTransition) (model.RuTransition, error)
+	ListByInstanceID(ctx context.Context, tx *gorm.DB, instanceID int64) ([]model.RuTransition, error)
+	DeleteByInstanceID(ctx context.Context, tx *gorm.DB, instanceID int64) error
+}
+
+type HiTransitionRepository interface {
+	BatchCreate(ctx context.Context, tx *gorm.DB, transitions []model.HiTransition) error
+	ListByInstanceID(ctx context.Context, tx *gorm.DB, instanceID int64) ([]model.HiTransition, error)
 }
 
 type Repositories struct {
-	Defs          DefRepository
-	DefVersions   DefVersionRepository
-	Nodes         NodeRepository
-	Edges         EdgeRepository
-	Instances     InstanceRepository
-	InstanceNodes InstanceNodeRepository
-	Tasks         TaskRepository
-	Transitions   TransitionRepository
-	TaskHistories TaskHistoryRepository
+	Defs            DefRepository
+	DefVersions     DefVersionRepository
+	Nodes           NodeRepository
+	Edges           EdgeRepository
+	RuInstances     RuInstanceRepository
+	HiInstances     HiInstanceRepository
+	RuInstanceNodes RuInstanceNodeRepository
+	HiInstanceNodes HiInstanceNodeRepository
+	RuTasks         RuTaskRepository
+	HiTasks         HiTaskRepository
+	RuTransitions   RuTransitionRepository
+	HiTransitions   HiTransitionRepository
 }
 
 func NewRepositories() Repositories {
 	return Repositories{
-		Defs:          defRepo{},
-		DefVersions:   defVersionRepo{},
-		Nodes:         nodeRepo{},
-		Edges:         edgeRepo{},
-		Instances:     instanceRepo{},
-		InstanceNodes: instanceNodeRepo{},
-		Tasks:         taskRepo{},
-		Transitions:   transitionRepo{},
-		TaskHistories: taskHistoryRepo{},
+		Defs:            defRepo{},
+		DefVersions:     defVersionRepo{},
+		Nodes:           nodeRepo{},
+		Edges:           edgeRepo{},
+		RuInstances:     ruInstanceRepo{},
+		HiInstances:     hiInstanceRepo{},
+		RuInstanceNodes: ruInstanceNodeRepo{},
+		HiInstanceNodes: hiInstanceNodeRepo{},
+		RuTasks:         ruTaskRepo{},
+		HiTasks:         hiTaskRepo{},
+		RuTransitions:   ruTransitionRepo{},
+		HiTransitions:   hiTransitionRepo{},
 	}
 }
 
@@ -93,11 +121,14 @@ type defRepo struct{}
 type defVersionRepo struct{}
 type nodeRepo struct{}
 type edgeRepo struct{}
-type instanceRepo struct{}
-type instanceNodeRepo struct{}
-type taskRepo struct{}
-type transitionRepo struct{}
-type taskHistoryRepo struct{}
+type ruInstanceRepo struct{}
+type hiInstanceRepo struct{}
+type ruInstanceNodeRepo struct{}
+type hiInstanceNodeRepo struct{}
+type ruTaskRepo struct{}
+type hiTaskRepo struct{}
+type ruTransitionRepo struct{}
+type hiTransitionRepo struct{}
 
 func (defRepo) Create(ctx context.Context, tx *gorm.DB, in model.Def) (model.Def, error) {
 	if err := tx.WithContext(ctx).Create(&in).Error; err != nil {
@@ -192,145 +223,246 @@ func (edgeRepo) ListByVersionID(ctx context.Context, tx *gorm.DB, versionID int6
 	return out, err
 }
 
-func (instanceRepo) Create(ctx context.Context, tx *gorm.DB, in model.Instance) (model.Instance, error) {
+func (ruInstanceRepo) Create(ctx context.Context, tx *gorm.DB, in model.RuInstance) (model.RuInstance, error) {
 	if err := tx.WithContext(ctx).Create(&in).Error; err != nil {
-		return model.Instance{}, err
+		return model.RuInstance{}, err
 	}
 	return in, nil
 }
 
-func (instanceRepo) Update(ctx context.Context, tx *gorm.DB, in model.Instance) error {
-	updates := model.Instance{
+func (ruInstanceRepo) Update(ctx context.Context, tx *gorm.DB, in model.RuInstance) error {
+	updates := model.RuInstance{
 		Status:           in.Status,
 		CurrentNodeCodes: in.CurrentNodeCodes,
 		Variables:        in.Variables,
 		EndedAt:          in.EndedAt,
 	}
 	return tx.WithContext(ctx).
-		Model(&model.Instance{}).
+		Model(&model.RuInstance{}).
 		Where("id = ?", in.ID).
 		Select("Status", "CurrentNodeCodes", "Variables", "EndedAt").
 		Updates(&updates).Error
 }
 
-func (instanceRepo) GetByID(ctx context.Context, tx *gorm.DB, id int64) (model.Instance, error) {
-	var out model.Instance
+func (ruInstanceRepo) GetByID(ctx context.Context, tx *gorm.DB, id int64) (model.RuInstance, error) {
+	var out model.RuInstance
 	if err := tx.WithContext(ctx).Where("id = ?", id).First(&out).Error; err != nil {
 		if errors.Is(err, gorm.ErrRecordNotFound) {
-			return model.Instance{}, model.ErrInstanceNotFound
+			return model.RuInstance{}, model.ErrInstanceNotFound
 		}
-		return model.Instance{}, err
+		return model.RuInstance{}, err
 	}
 	return out, nil
 }
 
-func (instanceNodeRepo) Create(ctx context.Context, tx *gorm.DB, in model.InstanceNode) (model.InstanceNode, error) {
+func (ruInstanceRepo) DeleteByID(ctx context.Context, tx *gorm.DB, id int64) error {
+	return tx.WithContext(ctx).Where("id = ?", id).Delete(&model.RuInstance{}).Error
+}
+
+func (hiInstanceRepo) Create(ctx context.Context, tx *gorm.DB, in model.HiInstance) (model.HiInstance, error) {
 	if err := tx.WithContext(ctx).Create(&in).Error; err != nil {
-		return model.InstanceNode{}, err
+		return model.HiInstance{}, err
 	}
 	return in, nil
 }
 
-func (instanceNodeRepo) Update(ctx context.Context, tx *gorm.DB, in model.InstanceNode) error {
-	updates := model.InstanceNode{
+func (hiInstanceRepo) GetByID(ctx context.Context, tx *gorm.DB, id int64) (model.HiInstance, error) {
+	var out model.HiInstance
+	if err := tx.WithContext(ctx).Where("id = ?", id).First(&out).Error; err != nil {
+		if errors.Is(err, gorm.ErrRecordNotFound) {
+			return model.HiInstance{}, model.ErrInstanceNotFound
+		}
+		return model.HiInstance{}, err
+	}
+	return out, nil
+}
+
+func (ruInstanceNodeRepo) Create(ctx context.Context, tx *gorm.DB, in model.RuInstanceNode) (model.RuInstanceNode, error) {
+	if err := tx.WithContext(ctx).Create(&in).Error; err != nil {
+		return model.RuInstanceNode{}, err
+	}
+	return in, nil
+}
+
+func (ruInstanceNodeRepo) Update(ctx context.Context, tx *gorm.DB, in model.RuInstanceNode) error {
+	updates := model.RuInstanceNode{
 		Status:        in.Status,
 		NodeVariables: in.NodeVariables,
 		ActivatedAt:   in.ActivatedAt,
 		FinishedAt:    in.FinishedAt,
 	}
 	return tx.WithContext(ctx).
-		Model(&model.InstanceNode{}).
+		Model(&model.RuInstanceNode{}).
 		Where("id = ?", in.ID).
 		Select("Status", "NodeVariables", "ActivatedAt", "FinishedAt").
 		Updates(&updates).Error
 }
 
-func (instanceNodeRepo) GetByID(ctx context.Context, tx *gorm.DB, id int64) (model.InstanceNode, error) {
-	var out model.InstanceNode
+func (ruInstanceNodeRepo) GetByID(ctx context.Context, tx *gorm.DB, id int64) (model.RuInstanceNode, error) {
+	var out model.RuInstanceNode
 	if err := tx.WithContext(ctx).Where("id = ?", id).First(&out).Error; err != nil {
 		if errors.Is(err, gorm.ErrRecordNotFound) {
-			return model.InstanceNode{}, model.ErrNodeNotFound
+			return model.RuInstanceNode{}, model.ErrNodeNotFound
 		}
-		return model.InstanceNode{}, err
+		return model.RuInstanceNode{}, err
 	}
 	return out, nil
 }
 
-func (instanceNodeRepo) ListByInstanceID(ctx context.Context, tx *gorm.DB, instanceID int64) ([]model.InstanceNode, error) {
-	var out []model.InstanceNode
+func (ruInstanceNodeRepo) ListByInstanceID(ctx context.Context, tx *gorm.DB, instanceID int64) ([]model.RuInstanceNode, error) {
+	var out []model.RuInstanceNode
 	err := tx.WithContext(ctx).Where("instance_id = ?", instanceID).Order("id ASC").Find(&out).Error
 	return out, err
 }
 
-func (instanceNodeRepo) CountCompletedByNodeCodes(ctx context.Context, tx *gorm.DB, instanceID int64, nodeCodes []string) (int64, error) {
+func (ruInstanceNodeRepo) CountCompletedByNodeCodes(ctx context.Context, tx *gorm.DB, instanceID int64, nodeCodes []string) (int64, error) {
 	var count int64
 	err := tx.WithContext(ctx).
-		Model(&model.InstanceNode{}).
+		Model(&model.RuInstanceNode{}).
 		Where("instance_id = ? AND node_code IN ? AND status = ?", instanceID, nodeCodes, constants.InstanceNodeStatusDone).
 		Distinct("node_code").
 		Count(&count).Error
 	return count, err
 }
 
-func (taskRepo) CreateBatch(ctx context.Context, tx *gorm.DB, tasks []model.Task) ([]model.Task, error) {
+func (ruInstanceNodeRepo) DeleteByInstanceID(ctx context.Context, tx *gorm.DB, instanceID int64) error {
+	return tx.WithContext(ctx).Where("instance_id = ?", instanceID).Delete(&model.RuInstanceNode{}).Error
+}
+
+func (hiInstanceNodeRepo) BatchCreate(ctx context.Context, tx *gorm.DB, nodes []model.HiInstanceNode) error {
+	if len(nodes) == 0 {
+		return nil
+	}
+	return tx.WithContext(ctx).Create(&nodes).Error
+}
+
+func (hiInstanceNodeRepo) ListByInstanceID(ctx context.Context, tx *gorm.DB, instanceID int64) ([]model.HiInstanceNode, error) {
+	var out []model.HiInstanceNode
+	err := tx.WithContext(ctx).Where("instance_id = ?", instanceID).Order("id ASC").Find(&out).Error
+	return out, err
+}
+
+func (ruTaskRepo) CreateBatch(ctx context.Context, tx *gorm.DB, tasks []model.RuTask) ([]model.RuTask, error) {
 	if err := tx.WithContext(ctx).Create(&tasks).Error; err != nil {
 		return nil, err
 	}
 	return tasks, nil
 }
 
-func (taskRepo) GetByID(ctx context.Context, tx *gorm.DB, id int64) (model.Task, error) {
-	var out model.Task
+func (ruTaskRepo) GetByID(ctx context.Context, tx *gorm.DB, id int64) (model.RuTask, error) {
+	var out model.RuTask
 	if err := tx.WithContext(ctx).Where("id = ?", id).First(&out).Error; err != nil {
 		if errors.Is(err, gorm.ErrRecordNotFound) {
-			return model.Task{}, model.ErrTaskNotFound
+			return model.RuTask{}, model.ErrTaskNotFound
 		}
-		return model.Task{}, err
+		return model.RuTask{}, err
 	}
 	return out, nil
 }
 
-func (taskRepo) Update(ctx context.Context, tx *gorm.DB, in model.Task) error {
-	return tx.WithContext(ctx).Model(&model.Task{}).Where("id = ?", in.ID).Updates(map[string]any{
-		"task_status": in.TaskStatus,
-		"action_type": in.ActionType,
-		"comment":     in.Comment,
-		"is_active":   in.IsActive,
-		"finished_at": in.FinishedAt,
+func (ruTaskRepo) Claim(ctx context.Context, tx *gorm.DB, taskID int64, operatorID string, operatorName string, claimedAt any) (bool, error) {
+	result := tx.WithContext(ctx).
+		Model(&model.RuTask{}).
+		Where("id = ? AND task_status = ? AND is_active = ? AND assignee_id = ''", taskID, constants.TaskStatusPending, true).
+		Updates(map[string]any{
+			"assignee_id":   operatorID,
+			"assignee_name": operatorName,
+			"claimed_at":    claimedAt,
+		})
+	if result.Error != nil {
+		return false, result.Error
+	}
+	return result.RowsAffected == 1, nil
+}
+
+func (ruTaskRepo) Complete(ctx context.Context, tx *gorm.DB, taskID int64, operatorID string, taskStatus string, actionType string, comment string, finishedAt any) (bool, error) {
+	result := tx.WithContext(ctx).
+		Model(&model.RuTask{}).
+		Where("id = ? AND task_status = ? AND is_active = ? AND assignee_id = ?", taskID, constants.TaskStatusPending, true, operatorID).
+		Updates(map[string]any{
+			"task_status": taskStatus,
+			"action_type": actionType,
+			"comment":     comment,
+			"is_active":   false,
+			"finished_at": finishedAt,
+		})
+	if result.Error != nil {
+		return false, result.Error
+	}
+	return result.RowsAffected == 1, nil
+}
+
+func (ruTaskRepo) Update(ctx context.Context, tx *gorm.DB, in model.RuTask) error {
+	return tx.WithContext(ctx).Model(&model.RuTask{}).Where("id = ?", in.ID).Updates(map[string]any{
+		"task_status":   in.TaskStatus,
+		"action_type":   in.ActionType,
+		"comment":       in.Comment,
+		"is_active":     in.IsActive,
+		"assignee_id":   in.AssigneeID,
+		"assignee_name": in.AssigneeName,
+		"claimed_at":    in.ClaimedAt,
+		"finished_at":   in.FinishedAt,
 	}).Error
 }
 
-func (taskRepo) ListTodoByAssignee(ctx context.Context, tx *gorm.DB, assigneeID string) ([]model.Task, error) {
-	var out []model.Task
+func (ruTaskRepo) ListPendingByUserOrDynamic(ctx context.Context, tx *gorm.DB, userID string) ([]model.RuTask, error) {
+	var out []model.RuTask
 	err := tx.WithContext(ctx).
-		Where("assignee_id = ? AND task_status = ? AND is_active = ?", assigneeID, constants.TaskStatusPending, true).
+		Where("(assignee_id = ? OR assignee_id = '') AND task_status = ? AND is_active = ?", userID, constants.TaskStatusPending, true).
 		Order("id ASC").
 		Find(&out).Error
 	return out, err
 }
 
-func (taskRepo) ListByInstanceID(ctx context.Context, tx *gorm.DB, instanceID int64) ([]model.Task, error) {
-	var out []model.Task
+func (ruTaskRepo) ListByInstanceID(ctx context.Context, tx *gorm.DB, instanceID int64) ([]model.RuTask, error) {
+	var out []model.RuTask
 	err := tx.WithContext(ctx).Where("instance_id = ?", instanceID).Order("id ASC").Find(&out).Error
 	return out, err
 }
 
-func (transitionRepo) Create(ctx context.Context, tx *gorm.DB, in model.Transition) (model.Transition, error) {
-	if err := tx.WithContext(ctx).Create(&in).Error; err != nil {
-		return model.Transition{}, err
-	}
-	return in, nil
+func (ruTaskRepo) DeleteByInstanceID(ctx context.Context, tx *gorm.DB, instanceID int64) error {
+	return tx.WithContext(ctx).Where("instance_id = ?", instanceID).Delete(&model.RuTask{}).Error
 }
 
-func (transitionRepo) ListByInstanceID(ctx context.Context, tx *gorm.DB, instanceID int64) ([]model.Transition, error) {
-	var out []model.Transition
+func (hiTaskRepo) BatchCreate(ctx context.Context, tx *gorm.DB, tasks []model.HiTask) error {
+	if len(tasks) == 0 {
+		return nil
+	}
+	return tx.WithContext(ctx).Create(&tasks).Error
+}
+
+func (hiTaskRepo) ListByInstanceID(ctx context.Context, tx *gorm.DB, instanceID int64) ([]model.HiTask, error) {
+	var out []model.HiTask
 	err := tx.WithContext(ctx).Where("instance_id = ?", instanceID).Order("id ASC").Find(&out).Error
 	return out, err
 }
 
-func (taskHistoryRepo) Create(ctx context.Context, tx *gorm.DB, in model.TaskHistory) (model.TaskHistory, error) {
+func (ruTransitionRepo) Create(ctx context.Context, tx *gorm.DB, in model.RuTransition) (model.RuTransition, error) {
 	if err := tx.WithContext(ctx).Create(&in).Error; err != nil {
-		return model.TaskHistory{}, err
+		return model.RuTransition{}, err
 	}
 	return in, nil
+}
+
+func (ruTransitionRepo) ListByInstanceID(ctx context.Context, tx *gorm.DB, instanceID int64) ([]model.RuTransition, error) {
+	var out []model.RuTransition
+	err := tx.WithContext(ctx).Where("instance_id = ?", instanceID).Order("id ASC").Find(&out).Error
+	return out, err
+}
+
+func (ruTransitionRepo) DeleteByInstanceID(ctx context.Context, tx *gorm.DB, instanceID int64) error {
+	return tx.WithContext(ctx).Where("instance_id = ?", instanceID).Delete(&model.RuTransition{}).Error
+}
+
+func (hiTransitionRepo) BatchCreate(ctx context.Context, tx *gorm.DB, transitions []model.HiTransition) error {
+	if len(transitions) == 0 {
+		return nil
+	}
+	return tx.WithContext(ctx).Create(&transitions).Error
+}
+
+func (hiTransitionRepo) ListByInstanceID(ctx context.Context, tx *gorm.DB, instanceID int64) ([]model.HiTransition, error) {
+	var out []model.HiTransition
+	err := tx.WithContext(ctx).Where("instance_id = ?", instanceID).Order("id ASC").Find(&out).Error
+	return out, err
 }

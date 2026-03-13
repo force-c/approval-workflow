@@ -9,7 +9,7 @@ import (
 )
 
 // forwardByEdges 按当前节点的出边推进到下游节点。
-func (e *Engine) forwardByEdges(ctx context.Context, tx *gorm.DB, instance model.Instance, currentNode model.InstanceNode, fromNodeCode string, routeNodeCode string) error {
+func (e *Engine) forwardByEdges(ctx context.Context, tx *gorm.DB, instance model.RuInstance, currentNode model.RuInstanceNode, fromNodeCode string, routeNodeCode string) error {
 	g, err := e.loadGraph(ctx, tx, instance.DefVersionID)
 	if err != nil {
 		return err
@@ -26,7 +26,7 @@ func (e *Engine) forwardByEdges(ctx context.Context, tx *gorm.DB, instance model
 		}
 	}
 	instance.CurrentNodeCodes = current
-	if err := e.repos.Instances.Update(ctx, tx, instance); err != nil {
+	if err := e.repos.RuInstances.Update(ctx, tx, instance); err != nil {
 		return err
 	}
 

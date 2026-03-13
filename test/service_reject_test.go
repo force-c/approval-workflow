@@ -11,13 +11,14 @@ import (
 // TestRejectResubmit 演示权限申请被老板驳回后，申请人修改并重新提交，流程直接回到老板审批。
 func TestRejectResubmit(t *testing.T) {
 	ctx := context.Background()
-	svc, _ := newTestEnv(t)
 	suffix := uniqueSuffix(t)
+	org := newFakeOrg(suffix)
+	applicant := org.addUser("applicant", "申请人")
+	leader := org.addUser("leader", "组长")
+	manager := org.addUser("manager", "主管")
+	boss := org.addUser("boss", "老板")
+	svc, _ := newTestEnv(t, org)
 
-	applicantID := "applicant_" + suffix
-	leaderID := "leader_" + suffix
-	managerID := "manager_" + suffix
-	bossID := "boss_" + suffix
 	defCode := "permission_resubmit_" + suffix
 
 	publishTestDef(t, ctx, svc, defCode, "权限申请驳回重提流程",
@@ -42,13 +43,13 @@ func TestRejectResubmit(t *testing.T) {
 		DefCode:     defCode,
 		BusinessKey: "permission-" + suffix,
 		Title:       "生产权限申请-" + suffix,
-		StarterID:   applicantID,
-		StarterName: "申请人",
+		StarterID:   applicant.ID,
+		StarterName: applicant.Name,
 		Variables: map[string]any{
-			"applicant_id": applicantID,
-			"leader_id":    leaderID,
-			"manager_id":   managerID,
-			"boss_id":      bossID,
+			"applicant_id": applicant.ID,
+			"leader_id":    leader.ID,
+			"manager_id":   manager.ID,
+			"boss_id":      boss.ID,
 			"resource":     "prod-console",
 		},
 	})
@@ -56,46 +57,46 @@ func TestRejectResubmit(t *testing.T) {
 		t.Fatalf("start permission instance: %v", err)
 	}
 
-	leaderTask := mustTodo(t, ctx, svc, leaderID)
+	leaderTask := mustTodo(t, ctx, svc, org, "leader")
 	if err := svc.ApproveTask(ctx, workflow.ApproveTaskInput{
 		TaskID:       leaderTask.ID,
-		OperatorID:   leaderID,
+		OperatorID:   leader.ID,
 		OperatorName: "组长",
 		Comment:      "组长同意",
 	}); err != nil {
 		t.Fatalf("approve leader task: %v", err)
 	}
 
-	managerTask := mustTodo(t, ctx, svc, managerID)
+	managerTask := mustTodo(t, ctx, svc, org, "manager")
 	if err := svc.ApproveTask(ctx, workflow.ApproveTaskInput{
 		TaskID:       managerTask.ID,
-		OperatorID:   managerID,
+		OperatorID:   manager.ID,
 		OperatorName: "主管",
 		Comment:      "主管同意",
 	}); err != nil {
 		t.Fatalf("approve manager task: %v", err)
 	}
 
-	firstSubmit := mustTodo(t, ctx, svc, applicantID)
+	firstSubmit := mustTodo(t, ctx, svc, org, "applicant")
 	if firstSubmit.NodeCode != "rework" {
 		t.Fatalf("expected rework node, got %s", firstSubmit.NodeCode)
 	}
 	if err := svc.ApproveTask(ctx, workflow.ApproveTaskInput{
 		TaskID:       firstSubmit.ID,
-		OperatorID:   applicantID,
+		OperatorID:   applicant.ID,
 		OperatorName: "申请人",
 		Comment:      "材料已补充，提交老板审批",
 	}); err != nil {
 		t.Fatalf("submit to boss first time: %v", err)
 	}
 
-	bossTask := mustTodo(t, ctx, svc, bossID)
+	bossTask := mustTodo(t, ctx, svc, org, "boss")
 	if bossTask.FromNodeCode != "rework" {
 		t.Fatalf("expected boss task from rework, got %s", bossTask.FromNodeCode)
 	}
 	if err := svc.RejectTask(ctx, workflow.RejectTaskInput{
 		TaskID:       bossTask.ID,
-		OperatorID:   bossID,
+		OperatorID:   boss.ID,
 		OperatorName: "老板",
 		Comment:      "权限范围过大，请重新调整",
 		Variables: map[string]any{
@@ -105,29 +106,29 @@ func TestRejectResubmit(t *testing.T) {
 		t.Fatalf("reject boss task: %v", err)
 	}
 
-	mustNoTodo(t, ctx, svc, leaderID)
-	mustNoTodo(t, ctx, svc, managerID)
+	mustNoTodo(t, ctx, svc, org, "leader")
+	mustNoTodo(t, ctx, svc, org, "manager")
 
-	resubmit := mustTodo(t, ctx, svc, applicantID)
+	resubmit := mustTodo(t, ctx, svc, org, "applicant")
 	if resubmit.NodeCode != "rework" {
 		t.Fatalf("expected rework task after reject, got %s", resubmit.NodeCode)
 	}
 	if err := svc.ApproveTask(ctx, workflow.ApproveTaskInput{
 		TaskID:       resubmit.ID,
-		OperatorID:   applicantID,
+		OperatorID:   applicant.ID,
 		OperatorName: "申请人",
 		Comment:      "已按要求缩小权限，重新提交",
 	}); err != nil {
 		t.Fatalf("resubmit to boss: %v", err)
 	}
 
-	secondBoss := mustTodo(t, ctx, svc, bossID)
+	secondBoss := mustTodo(t, ctx, svc, org, "boss")
 	if secondBoss.FromNodeCode != "rework" {
 		t.Fatalf("expected second boss task from rework, got %s", secondBoss.FromNodeCode)
 	}
 	if err := svc.ApproveTask(ctx, workflow.ApproveTaskInput{
 		TaskID:       secondBoss.ID,
-		OperatorID:   bossID,
+		OperatorID:   boss.ID,
 		OperatorName: "老板",
 		Comment:      "同意开通只读权限",
 	}); err != nil {

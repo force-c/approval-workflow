@@ -11,16 +11,18 @@ import (
 // TestArchive 演示流程结束后，运行时数据会从 ru 表迁移到 hi 表。
 func TestArchive(t *testing.T) {
 	ctx := context.Background()
-	svc, db := newTestEnv(t)
 	suffix := uniqueSuffix(t)
+	org := newFakeOrg(suffix)
+	reviewer := org.addUser("reviewer", "审批人")
+	starter := org.addUser("starter", "发起人")
+	svc, db := newTestEnv(t, org)
 
-	reviewerID := "reviewer_" + suffix
 	defCode := "archive_demo_" + suffix
 
 	publishTestDef(t, ctx, svc, defCode, "归档演示流程",
 		[]workflow.Node{
 			{NodeCode: "start", NodeName: "开始", NodeType: constants.NodeTypeStart, GatewayMode: constants.GatewayModeNone, AssigneeType: constants.AssigneeTypeNone},
-			{NodeCode: "review", NodeName: "审批", NodeType: constants.NodeTypeUserTask, GatewayMode: constants.GatewayModeNone, AssigneeType: constants.AssigneeTypeUserID, AssigneeValue: reviewerID},
+			{NodeCode: "review", NodeName: "审批", NodeType: constants.NodeTypeUserTask, GatewayMode: constants.GatewayModeNone, AssigneeType: constants.AssigneeTypeUserID, AssigneeValue: reviewer.ID},
 			{NodeCode: "end", NodeName: "结束", NodeType: constants.NodeTypeEnd, GatewayMode: constants.GatewayModeNone, AssigneeType: constants.AssigneeTypeNone},
 		},
 		[]workflow.Edge{
@@ -33,17 +35,17 @@ func TestArchive(t *testing.T) {
 		DefCode:     defCode,
 		BusinessKey: "archive-" + suffix,
 		Title:       "归档验证-" + suffix,
-		StarterID:   "starter_" + suffix,
-		StarterName: "发起人",
+		StarterID:   starter.ID,
+		StarterName: starter.Name,
 	})
 	if err != nil {
 		t.Fatalf("start archive instance: %v", err)
 	}
 
-	reviewTask := mustTodo(t, ctx, svc, reviewerID)
+	reviewTask := mustTodo(t, ctx, svc, org, "reviewer")
 	if err := svc.ApproveTask(ctx, workflow.ApproveTaskInput{
 		TaskID:       reviewTask.ID,
-		OperatorID:   reviewerID,
+		OperatorID:   reviewer.ID,
 		OperatorName: "审批人",
 		Comment:      "同意",
 	}); err != nil {

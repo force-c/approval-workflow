@@ -12,25 +12,88 @@ import (
 	"gorm.io/gorm"
 )
 
-type testResolver struct{}
+type fakeUser struct {
+	ID    string
+	Name  string
+	Roles []string
+}
 
-func (testResolver) Resolve(_ context.Context, assigneeType string, assigneeValue string, variables map[string]any) ([]workflow.Assignee, error) {
+type fakeOrg struct {
+	suffix      string
+	Users       map[string]fakeUser
+	RoleMembers map[string][]string
+}
+
+func newFakeOrg(suffix string) *fakeOrg {
+	return &fakeOrg{
+		suffix:      suffix,
+		Users:       make(map[string]fakeUser),
+		RoleMembers: make(map[string][]string),
+	}
+}
+
+// addUser 向测试组织中注册用户，并绑定到指定角色。
+func (o *fakeOrg) addUser(alias string, name string, roles ...string) fakeUser {
+	user := fakeUser{
+		ID:    alias + "_" + o.suffix,
+		Name:  name,
+		Roles: append([]string(nil), roles...),
+	}
+	o.Users[alias] = user
+	for _, role := range roles {
+		o.RoleMembers[role] = append(o.RoleMembers[role], user.ID)
+	}
+	return user
+}
+
+// user 返回测试组织中的用户。
+func (o *fakeOrg) user(alias string) fakeUser {
+	return o.Users[alias]
+}
+
+type testResolver struct {
+	org *fakeOrg
+}
+
+func (r testResolver) Resolve(_ context.Context, assigneeType string, assigneeValue string, variables map[string]any) ([]workflow.Assignee, error) {
 	switch assigneeType {
 	case constants.AssigneeTypeUserID:
 		return []workflow.Assignee{{ID: assigneeValue, Name: assigneeValue}}, nil
+	case constants.AssigneeTypeRoleID, constants.AssigneeTypeRoleName:
+		memberIDs := r.org.RoleMembers[assigneeValue]
+		out := make([]workflow.Assignee, 0, len(memberIDs))
+		for _, memberID := range memberIDs {
+			out = append(out, workflow.Assignee{ID: memberID, Name: memberID})
+		}
+		return out, nil
 	case constants.AssigneeTypeVariable:
 		value, ok := variables[strings.TrimPrefix(assigneeValue, "$")]
 		if !ok {
 			return nil, nil
 		}
-		if userID, ok := value.(string); ok {
-			return []workflow.Assignee{{ID: userID, Name: userID}}, nil
+		switch v := value.(type) {
+		case string:
+			return []workflow.Assignee{{ID: v, Name: v}}, nil
+		case []string:
+			out := make([]workflow.Assignee, 0, len(v))
+			for _, item := range v {
+				out = append(out, workflow.Assignee{ID: item, Name: item})
+			}
+			return out, nil
+		case []any:
+			out := make([]workflow.Assignee, 0, len(v))
+			for _, item := range v {
+				if text, ok := item.(string); ok {
+					out = append(out, workflow.Assignee{ID: text, Name: text})
+				}
+			}
+			return out, nil
 		}
 	}
 	return nil, nil
 }
 
-func newTestEnv(t *testing.T) (workflow.Service, *gorm.DB) {
+func newTestEnv(t *testing.T, org *fakeOrg) (workflow.Service, *gorm.DB) {
 	t.Helper()
 
 	const dsn = "host=127.0.0.1 port=5433 user=postgres password=post123 dbname=postgres sslmode=disable"
@@ -60,7 +123,7 @@ func newTestEnv(t *testing.T) (workflow.Service, *gorm.DB) {
 	svc, err := workflow.New(
 		workflow.WithDB(db),
 		workflow.WithAutoMigrate(true),
-		workflow.WithAssigneeResolver(testResolver{}),
+		workflow.WithAssigneeResolver(testResolver{org: org}),
 	)
 	if err != nil {
 		t.Fatalf("new service: %v", err)
@@ -100,33 +163,42 @@ func publishTestDef(t *testing.T, ctx context.Context, svc workflow.Service, cod
 	}
 }
 
-// mustTodo 要求当前处理人只有一条待办。
-func mustTodo(t *testing.T, ctx context.Context, svc workflow.Service, assigneeID string) workflow.Task {
+// mustTodo 要求当前用户只有一条待办。
+func mustTodo(t *testing.T, ctx context.Context, svc workflow.Service, org *fakeOrg, alias string) workflow.Task {
 	t.Helper()
 
-	tasks, err := svc.ListTodoTasks(ctx, assigneeID)
+	user := org.user(alias)
+	tasks, err := svc.ListTodoTasks(ctx, workflow.ListTodoTasksInput{
+		UserID: user.ID,
+		Roles:  user.Roles,
+	})
 	if err != nil {
 		t.Fatalf("list todo tasks: %v", err)
 	}
 	if len(tasks) != 1 {
-		t.Fatalf("expected one todo task for %s, got %d", assigneeID, len(tasks))
+		t.Fatalf("expected one todo task for %s, got %d", user.ID, len(tasks))
 	}
 	return tasks[0]
 }
 
-// mustNoTodo 要求当前处理人没有待办。
-func mustNoTodo(t *testing.T, ctx context.Context, svc workflow.Service, assigneeID string) {
+// mustNoTodo 要求当前用户没有待办。
+func mustNoTodo(t *testing.T, ctx context.Context, svc workflow.Service, org *fakeOrg, alias string) {
 	t.Helper()
 
-	tasks, err := svc.ListTodoTasks(ctx, assigneeID)
+	user := org.user(alias)
+	tasks, err := svc.ListTodoTasks(ctx, workflow.ListTodoTasksInput{
+		UserID: user.ID,
+		Roles:  user.Roles,
+	})
 	if err != nil {
 		t.Fatalf("list todo tasks: %v", err)
 	}
 	if len(tasks) != 0 {
-		t.Fatalf("expected no todo tasks for %s, got %d", assigneeID, len(tasks))
+		t.Fatalf("expected no todo tasks for %s, got %d", user.ID, len(tasks))
 	}
 }
 
+// mustCount 校验指定表中的记录数。
 func mustCount(t *testing.T, db *gorm.DB, table string, want int64) {
 	t.Helper()
 

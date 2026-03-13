@@ -3,12 +3,57 @@ package engine
 import (
 	"context"
 	"fmt"
+	"strings"
 	"time"
 
 	"github.com/force-gc/approval-workflow/internal/constants"
 	"github.com/force-gc/approval-workflow/internal/model"
 	"gorm.io/gorm"
 )
+
+// ClaimTask 认领共享待办。
+func (e *Engine) ClaimTask(ctx context.Context, in model.ClaimTaskInput) error {
+	if in.TaskID <= 0 || in.OperatorID == "" {
+		return model.ErrInvalidArgument
+	}
+
+	err := e.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
+		task, err := e.repos.RuTasks.GetByID(ctx, tx, in.TaskID)
+		if err != nil {
+			return err
+		}
+		if task.TaskStatus != constants.TaskStatusPending || !task.IsActive {
+			return model.ErrTaskNotPending
+		}
+		if task.AssigneeID != "" {
+			if task.AssigneeID == in.OperatorID {
+				return nil
+			}
+			return model.ErrTaskAlreadyClaimed
+		}
+		if !canClaimTask(task, in.OperatorID, in.OperatorRoles) {
+			return model.ErrTaskNotClaimable
+		}
+
+		now := time.Now()
+		ok, err := e.repos.RuTasks.Claim(ctx, tx, task.ID, in.OperatorID, in.OperatorName, &now)
+		if err != nil {
+			return err
+		}
+		if !ok {
+			return model.ErrTaskAlreadyClaimed
+		}
+		return nil
+	})
+	if err != nil {
+		return err
+	}
+
+	if e.logger != nil {
+		e.logger.Infow(ctx, "workflow.task.claimed", "task_id", in.TaskID, "operator_id", in.OperatorID)
+	}
+	return nil
+}
 
 // ApproveTask 处理任务通过动作。
 func (e *Engine) ApproveTask(ctx context.Context, in model.ApproveTaskInput) error {
@@ -17,43 +62,47 @@ func (e *Engine) ApproveTask(ctx context.Context, in model.ApproveTaskInput) err
 	}
 
 	err := e.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
-		task, err := e.repos.Tasks.GetByID(ctx, tx, in.TaskID)
+		task, err := e.repos.RuTasks.GetByID(ctx, tx, in.TaskID)
 		if err != nil {
 			return err
 		}
 		if task.TaskStatus != constants.TaskStatusPending {
 			return model.ErrTaskNotPending
 		}
-		instance, err := e.repos.Instances.GetByID(ctx, tx, task.InstanceID)
+		if !canOperateTask(task, in.OperatorID) {
+			return model.ErrTaskNotAllowed
+		}
+		instance, err := e.repos.RuInstances.GetByID(ctx, tx, task.InstanceID)
 		if err != nil {
 			return err
 		}
 		instance.Variables = mergeVariables(instance.Variables, in.Variables)
-		if err := e.repos.Instances.Update(ctx, tx, instance); err != nil {
+		if err := e.repos.RuInstances.Update(ctx, tx, instance); err != nil {
 			return err
 		}
 
 		now := time.Now()
+		ok, err := e.repos.RuTasks.Complete(ctx, tx, task.ID, in.OperatorID, constants.TaskStatusApproved, constants.TransitionTypeApprove, in.Comment, &now)
+		if err != nil {
+			return err
+		}
+		if !ok {
+			return model.ErrTaskNotPending
+		}
 		task.TaskStatus = constants.TaskStatusApproved
 		task.ActionType = constants.TransitionTypeApprove
 		task.Comment = in.Comment
 		task.IsActive = false
 		task.FinishedAt = &now
-		if err := e.repos.Tasks.Update(ctx, tx, task); err != nil {
-			return err
-		}
 
-		instanceNode, err := e.repos.InstanceNodes.GetByID(ctx, tx, task.InstanceNodeID)
+		instanceNode, err := e.repos.RuInstanceNodes.GetByID(ctx, tx, task.InstanceNodeID)
 		if err != nil {
-			return err
-		}
-		if err := e.archiveTask(ctx, tx, task, instanceNode, instance.Variables); err != nil {
 			return err
 		}
 		if err := e.completeNode(ctx, tx, instanceNode, constants.InstanceNodeStatusDone); err != nil {
 			return err
 		}
-		if _, err := e.repos.Transitions.Create(ctx, tx, model.Transition{
+		if _, err := e.repos.RuTransitions.Create(ctx, tx, model.RuTransition{
 			InstanceID:        task.InstanceID,
 			InstanceNodeID:    task.InstanceNodeID,
 			TaskID:            task.ID,
@@ -86,37 +135,41 @@ func (e *Engine) RejectTask(ctx context.Context, in model.RejectTaskInput) error
 	}
 
 	err := e.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
-		task, err := e.repos.Tasks.GetByID(ctx, tx, in.TaskID)
+		task, err := e.repos.RuTasks.GetByID(ctx, tx, in.TaskID)
 		if err != nil {
 			return err
 		}
 		if task.TaskStatus != constants.TaskStatusPending {
 			return model.ErrTaskNotPending
 		}
-		instance, err := e.repos.Instances.GetByID(ctx, tx, task.InstanceID)
+		if !canOperateTask(task, in.OperatorID) {
+			return model.ErrTaskNotAllowed
+		}
+		instance, err := e.repos.RuInstances.GetByID(ctx, tx, task.InstanceID)
 		if err != nil {
 			return err
 		}
 		instance.Variables = mergeVariables(instance.Variables, in.Variables)
-		if err := e.repos.Instances.Update(ctx, tx, instance); err != nil {
+		if err := e.repos.RuInstances.Update(ctx, tx, instance); err != nil {
 			return err
 		}
 
 		now := time.Now()
+		ok, err := e.repos.RuTasks.Complete(ctx, tx, task.ID, in.OperatorID, constants.TaskStatusRejected, constants.TransitionTypeReject, in.Comment, &now)
+		if err != nil {
+			return err
+		}
+		if !ok {
+			return model.ErrTaskNotPending
+		}
 		task.TaskStatus = constants.TaskStatusRejected
 		task.ActionType = constants.TransitionTypeReject
 		task.Comment = in.Comment
 		task.IsActive = false
 		task.FinishedAt = &now
-		if err := e.repos.Tasks.Update(ctx, tx, task); err != nil {
-			return err
-		}
 
-		instanceNode, err := e.repos.InstanceNodes.GetByID(ctx, tx, task.InstanceNodeID)
+		instanceNode, err := e.repos.RuInstanceNodes.GetByID(ctx, tx, task.InstanceNodeID)
 		if err != nil {
-			return err
-		}
-		if err := e.archiveTask(ctx, tx, task, instanceNode, instance.Variables); err != nil {
 			return err
 		}
 		if err := e.completeNode(ctx, tx, instanceNode, constants.InstanceNodeStatusReject); err != nil {
@@ -132,7 +185,7 @@ func (e *Engine) RejectTask(ctx context.Context, in model.RejectTaskInput) error
 			return model.ErrRejectTargetNotFound
 		}
 
-		if _, err := e.repos.Transitions.Create(ctx, tx, model.Transition{
+		if _, err := e.repos.RuTransitions.Create(ctx, tx, model.RuTransition{
 			InstanceID:        task.InstanceID,
 			InstanceNodeID:    task.InstanceNodeID,
 			TaskID:            task.ID,
@@ -147,8 +200,8 @@ func (e *Engine) RejectTask(ctx context.Context, in model.RejectTaskInput) error
 			return err
 		}
 
-		instance.CurrentNodeCodes = []string{target.NodeCode}
-		if err := e.repos.Instances.Update(ctx, tx, instance); err != nil {
+		instance.CurrentNodeCodes = model.JSONStrings{target.NodeCode}
+		if err := e.repos.RuInstances.Update(ctx, tx, instance); err != nil {
 			return err
 		}
 		return e.activateNode(ctx, tx, instance, target, task.NodeCode, map[string]any{}, in.OperatorID, in.OperatorName, in.Comment, constants.TransitionTypeReject, task.ID)
@@ -163,14 +216,23 @@ func (e *Engine) RejectTask(ctx context.Context, in model.RejectTaskInput) error
 	return nil
 }
 
-// ListTodoTasks 查询指定处理人的待办任务。
-func (e *Engine) ListTodoTasks(ctx context.Context, assigneeID string) ([]model.Task, error) {
-	return e.repos.Tasks.ListTodoByAssignee(ctx, e.db, assigneeID)
+// ListTodoTasks 查询指定用户及其角色下可见的待办任务。
+func (e *Engine) ListTodoTasks(ctx context.Context, in model.ListTodoTasksInput) ([]model.Task, error) {
+	tasks, err := e.repos.RuTasks.ListPendingByUserOrDynamic(ctx, e.db, in.UserID)
+	if err != nil {
+		return nil, err
+	}
+	return toTasksFromRu(filterTodoTasks(tasks, in.UserID, in.Roles)), nil
 }
 
 // createUserTasks 为当前用户任务节点生成待办。
-func (e *Engine) createUserTasks(ctx context.Context, tx *gorm.DB, instance model.Instance, instanceNode model.InstanceNode, node model.Node) error {
-	assignees, err := e.resolveAssignees(ctx, node.AssigneeType, node.AssigneeValue, instance.Variables)
+func (e *Engine) createUserTasks(ctx context.Context, tx *gorm.DB, instance model.RuInstance, instanceNode model.RuInstanceNode, node model.Node) error {
+	assignmentMode := getAssignmentMode(node)
+	if assignmentMode == constants.AssignmentModeDynamic {
+		return e.createDynamicRoleTask(ctx, tx, instance, instanceNode, node)
+	}
+
+	assignees, err := e.resolveAssignees(ctx, node.AssigneeType, node.AssigneeValue, map[string]any(instance.Variables))
 	if err != nil {
 		return err
 	}
@@ -178,29 +240,88 @@ func (e *Engine) createUserTasks(ctx context.Context, tx *gorm.DB, instance mode
 		return model.ErrUnsupportedAssignee
 	}
 
-	tasks := make([]model.Task, 0, len(assignees))
-	for _, assignee := range assignees {
-		tasks = append(tasks, model.Task{
+	if len(assignees) == 1 {
+		assignee := assignees[0]
+		_, err = e.repos.RuTasks.CreateBatch(ctx, tx, []model.RuTask{{
 			InstanceID:     instance.ID,
 			InstanceNodeID: instanceNode.ID,
 			DefVersionID:   instance.DefVersionID,
 			NodeCode:       node.NodeCode,
 			NodeName:       node.NodeName,
 			TaskName:       node.NodeName,
+			AssignmentMode: constants.AssignmentModeSnapshot,
 			AssigneeID:     assignee.ID,
 			AssigneeName:   assignee.Name,
 			TaskStatus:     constants.TaskStatusPending,
 			FromNodeCode:   instanceNode.FromNodeCode,
 			BatchNo:        fmt.Sprintf("%d", time.Now().UnixNano()),
 			IsActive:       true,
-		})
+		}})
+		if err != nil {
+			return err
+		}
+	} else {
+		candidateUsers := make([]string, 0, len(assignees))
+		for _, assignee := range assignees {
+			candidateUsers = append(candidateUsers, assignee.ID)
+		}
+		_, err = e.repos.RuTasks.CreateBatch(ctx, tx, []model.RuTask{{
+			InstanceID:     instance.ID,
+			InstanceNodeID: instanceNode.ID,
+			DefVersionID:   instance.DefVersionID,
+			NodeCode:       node.NodeCode,
+			NodeName:       node.NodeName,
+			TaskName:       node.NodeName,
+			AssignmentMode: constants.AssignmentModeSnapshot,
+			CandidateUsers: model.JSONStrings(candidateUsers),
+			TaskStatus:     constants.TaskStatusPending,
+			FromNodeCode:   instanceNode.FromNodeCode,
+			BatchNo:        fmt.Sprintf("%d", time.Now().UnixNano()),
+			IsActive:       true,
+		}})
+		if err != nil {
+			return err
+		}
 	}
-	if _, err := e.repos.Tasks.CreateBatch(ctx, tx, tasks); err != nil {
+
+	if err != nil {
 		return err
 	}
 
 	instance.CurrentNodeCodes = append(instance.CurrentNodeCodes, node.NodeCode)
-	return e.repos.Instances.Update(ctx, tx, instance)
+	return e.repos.RuInstances.Update(ctx, tx, instance)
+}
+
+// createDynamicRoleTask 为动态候选角色节点创建共享待办。
+func (e *Engine) createDynamicRoleTask(ctx context.Context, tx *gorm.DB, instance model.RuInstance, instanceNode model.RuInstanceNode, node model.Node) error {
+	roleKeys, err := e.resolveCandidateRoles(node.AssigneeType, node.AssigneeValue, map[string]any(instance.Variables))
+	if err != nil {
+		return err
+	}
+	if len(roleKeys) == 0 {
+		return model.ErrUnsupportedAssignee
+	}
+
+	_, err = e.repos.RuTasks.CreateBatch(ctx, tx, []model.RuTask{{
+		InstanceID:     instance.ID,
+		InstanceNodeID: instanceNode.ID,
+		DefVersionID:   instance.DefVersionID,
+		NodeCode:       node.NodeCode,
+		NodeName:       node.NodeName,
+		TaskName:       node.NodeName,
+		AssignmentMode: constants.AssignmentModeDynamic,
+		CandidateRoles: model.JSONStrings(roleKeys),
+		TaskStatus:     constants.TaskStatusPending,
+		FromNodeCode:   instanceNode.FromNodeCode,
+		BatchNo:        fmt.Sprintf("%d", time.Now().UnixNano()),
+		IsActive:       true,
+	}})
+	if err != nil {
+		return err
+	}
+
+	instance.CurrentNodeCodes = append(instance.CurrentNodeCodes, node.NodeCode)
+	return e.repos.RuInstances.Update(ctx, tx, instance)
 }
 
 // resolveAssignees 先走外部解析器，未提供时再使用内置最小解析规则。
@@ -242,27 +363,139 @@ func (e *Engine) resolveAssignees(ctx context.Context, assigneeType string, assi
 	}
 }
 
-// archiveTask 把已处理任务写入历史表，保留任务完成时的快照。
-func (e *Engine) archiveTask(ctx context.Context, tx *gorm.DB, task model.Task, node model.InstanceNode, instanceVariables map[string]any) error {
-	_, err := e.repos.TaskHistories.Create(ctx, tx, model.TaskHistory{
-		TaskID:                    task.ID,
-		InstanceID:                task.InstanceID,
-		InstanceNodeID:            task.InstanceNodeID,
-		DefVersionID:              task.DefVersionID,
-		NodeCode:                  task.NodeCode,
-		NodeName:                  task.NodeName,
-		TaskName:                  task.TaskName,
-		AssigneeID:                task.AssigneeID,
-		AssigneeName:              task.AssigneeName,
-		TaskStatus:                task.TaskStatus,
-		ActionType:                task.ActionType,
-		Comment:                   task.Comment,
-		FromNodeCode:              task.FromNodeCode,
-		BatchNo:                   task.BatchNo,
-		NodeVariablesSnapshot:     node.NodeVariables,
-		InstanceVariablesSnapshot: instanceVariables,
-		CreatedAt:                 task.CreatedAt,
-		FinishedAt:                task.FinishedAt,
-	})
-	return err
+// resolveCandidateRoles 解析动态候选任务的角色标识集合。
+func (e *Engine) resolveCandidateRoles(assigneeType string, assigneeValue string, variables map[string]any) ([]string, error) {
+	switch assigneeType {
+	case constants.AssigneeTypeRoleID, constants.AssigneeTypeRoleName:
+		return splitValues(assigneeValue), nil
+	case constants.AssigneeTypeVariable:
+		value, ok := variables[trimVariablePrefix(assigneeValue)]
+		if !ok {
+			return nil, nil
+		}
+		return valuesToStrings(value)
+	default:
+		return nil, model.ErrUnsupportedAssignee
+	}
+}
+
+// getAssignmentMode 从节点配置中提取分配模式，默认使用快照模式。
+func getAssignmentMode(node model.Node) string {
+	if raw, ok := map[string]any(node.NodeConfig)["assignment_mode"]; ok {
+		if value, ok := raw.(string); ok && value == constants.AssignmentModeDynamic {
+			return constants.AssignmentModeDynamic
+		}
+	}
+	return constants.AssignmentModeSnapshot
+}
+
+// canOperateTask 校验操作者是否具备任务处理权限。
+func canOperateTask(task model.RuTask, operatorID string) bool {
+	return task.AssigneeID != "" && task.AssigneeID == operatorID
+}
+
+// filterTodoTasks 在应用层过滤动态候选角色任务，兼容不同数据库方言。
+func filterTodoTasks(tasks []model.RuTask, userID string, roleKeys []string) []model.RuTask {
+	out := make([]model.RuTask, 0, len(tasks))
+	for _, task := range tasks {
+		switch {
+		case task.AssigneeID == userID:
+			out = append(out, task)
+		case len(task.CandidateUsers) > 0:
+			if hasOverlap([]string(task.CandidateUsers), []string{userID}) {
+				out = append(out, task)
+			}
+		case len(task.CandidateRoles) > 0:
+			if hasOverlap([]string(task.CandidateRoles), roleKeys) {
+				out = append(out, task)
+			}
+		}
+	}
+	return out
+}
+
+// canClaimTask 校验共享任务是否允许当前用户认领。
+func canClaimTask(task model.RuTask, operatorID string, operatorRoles []string) bool {
+	if task.AssigneeID != "" {
+		return false
+	}
+	if len(task.CandidateUsers) > 0 {
+		return hasOverlap([]string(task.CandidateUsers), []string{operatorID})
+	}
+	if len(task.CandidateRoles) > 0 {
+		return hasOverlap([]string(task.CandidateRoles), operatorRoles)
+	}
+	return false
+}
+
+// hasOverlap 判断两个字符串集合是否存在交集。
+func hasOverlap(left []string, right []string) bool {
+	if len(left) == 0 || len(right) == 0 {
+		return false
+	}
+	set := make(map[string]struct{}, len(right))
+	for _, item := range right {
+		item = strings.TrimSpace(item)
+		if item == "" {
+			continue
+		}
+		set[item] = struct{}{}
+	}
+	for _, item := range left {
+		if _, ok := set[strings.TrimSpace(item)]; ok {
+			return true
+		}
+	}
+	return false
+}
+
+// splitValues 把逗号分隔的角色配置拆成字符串切片。
+func splitValues(raw string) []string {
+	if raw == "" {
+		return nil
+	}
+	parts := strings.Split(raw, ",")
+	out := make([]string, 0, len(parts))
+	for _, part := range parts {
+		part = strings.TrimSpace(part)
+		if part == "" {
+			continue
+		}
+		out = append(out, part)
+	}
+	return out
+}
+
+// valuesToStrings 把变量值转换成字符串切片。
+func valuesToStrings(value any) ([]string, error) {
+	switch v := value.(type) {
+	case string:
+		return splitValues(v), nil
+	case []string:
+		out := make([]string, 0, len(v))
+		for _, item := range v {
+			item = strings.TrimSpace(item)
+			if item == "" {
+				continue
+			}
+			out = append(out, item)
+		}
+		return out, nil
+	case []any:
+		out := make([]string, 0, len(v))
+		for _, item := range v {
+			text, ok := item.(string)
+			if !ok {
+				return nil, model.ErrUnsupportedAssignee
+			}
+			text = strings.TrimSpace(text)
+			if text == "" {
+				continue
+			}
+			out = append(out, text)
+		}
+		return out, nil
+	default:
+		return nil, model.ErrUnsupportedAssignee
+	}
 }

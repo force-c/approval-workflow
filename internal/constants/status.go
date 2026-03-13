@@ -40,6 +40,10 @@ const (
 	AssigneeTypeRoleName = "role_name"
 	// AssigneeTypeVariable 表示从流程变量中解析处理人。
 	AssigneeTypeVariable = "var"
+	// AssignmentModeSnapshot 表示进入节点时解析出实际审批人快照。
+	AssignmentModeSnapshot = "snapshot"
+	// AssignmentModeDynamic 表示仅记录候选角色，待办查询时再动态匹配。
+	AssignmentModeDynamic = "dynamic"
 
 	// InstanceStatusRunning 表示流程实例运行中。
 	InstanceStatusRunning = "running"

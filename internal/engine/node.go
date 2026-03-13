@@ -53,9 +53,9 @@ func (e *Engine) findStartNode(g graph) (model.Node, error) {
 }
 
 // activateNode 记录一次节点进入，并根据节点类型继续执行后续动作。
-func (e *Engine) activateNode(ctx context.Context, tx *gorm.DB, instance model.Instance, node model.Node, fromNodeCode string, nodeVariables map[string]any, operatorID string, operatorName string, comment string, transitionType string, taskID int64) error {
+func (e *Engine) activateNode(ctx context.Context, tx *gorm.DB, instance model.RuInstance, node model.Node, fromNodeCode string, nodeVariables map[string]any, operatorID string, operatorName string, comment string, transitionType string, taskID int64) error {
 	now := time.Now()
-	instanceNode, err := e.repos.InstanceNodes.Create(ctx, tx, model.InstanceNode{
+	instanceNode, err := e.repos.RuInstanceNodes.Create(ctx, tx, model.RuInstanceNode{
 		InstanceID:    instance.ID,
 		DefVersionID:  instance.DefVersionID,
 		NodeCode:      node.NodeCode,
@@ -63,7 +63,7 @@ func (e *Engine) activateNode(ctx context.Context, tx *gorm.DB, instance model.I
 		NodeType:      node.NodeType,
 		FromNodeCode:  fromNodeCode,
 		Status:        constants.InstanceNodeStatusActive,
-		NodeVariables: nodeVariables,
+		NodeVariables: model.JSONMap(nodeVariables),
 		ActivatedAt:   &now,
 		BatchNo:       fmt.Sprintf("%d", now.UnixNano()),
 	})
@@ -71,7 +71,7 @@ func (e *Engine) activateNode(ctx context.Context, tx *gorm.DB, instance model.I
 		return err
 	}
 
-	if _, err := e.repos.Transitions.Create(ctx, tx, model.Transition{
+	if _, err := e.repos.RuTransitions.Create(ctx, tx, model.RuTransition{
 		InstanceID:        instance.ID,
 		InstanceNodeID:    instanceNode.ID,
 		TaskID:            taskID,
@@ -106,15 +106,15 @@ func (e *Engine) activateNode(ctx context.Context, tx *gorm.DB, instance model.I
 }
 
 // completeNode 标记一次实例节点访问已结束。
-func (e *Engine) completeNode(ctx context.Context, tx *gorm.DB, node model.InstanceNode, status string) error {
+func (e *Engine) completeNode(ctx context.Context, tx *gorm.DB, node model.RuInstanceNode, status string) error {
 	now := time.Now()
 	node.Status = status
 	node.FinishedAt = &now
-	return e.repos.InstanceNodes.Update(ctx, tx, node)
+	return e.repos.RuInstanceNodes.Update(ctx, tx, node)
 }
 
 // completeAndForward 用于开始节点这类无需人工处理的自动推进场景。
-func (e *Engine) completeAndForward(ctx context.Context, tx *gorm.DB, instance model.Instance, instanceNode model.InstanceNode, node model.Node) error {
+func (e *Engine) completeAndForward(ctx context.Context, tx *gorm.DB, instance model.RuInstance, instanceNode model.RuInstanceNode, node model.Node) error {
 	if err := e.completeNode(ctx, tx, instanceNode, constants.InstanceNodeStatusDone); err != nil {
 		return err
 	}

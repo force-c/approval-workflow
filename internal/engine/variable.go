@@ -5,6 +5,7 @@ import (
 	"strings"
 
 	"github.com/Knetic/govaluate"
+	"github.com/force-gc/approval-workflow/internal/model"
 )
 
 // 变量表达式使用 `$field` 形式，执行前会转换成可计算表达式。
@@ -15,8 +16,8 @@ func trimVariablePrefix(value string) string {
 }
 
 // mergeVariables 用新的变量覆盖旧值，常用于任务处理后回写实例变量。
-func mergeVariables(base map[string]any, extra map[string]any) map[string]any {
-	out := map[string]any{}
+func mergeVariables(base model.JSONMap, extra map[string]any) model.JSONMap {
+	out := model.JSONMap{}
 	for k, v := range base {
 		out[k] = v
 	}
@@ -27,7 +28,7 @@ func mergeVariables(base map[string]any, extra map[string]any) map[string]any {
 }
 
 // evaluateExpression 用于计算连线条件表达式。
-func evaluateExpression(expr string, variables map[string]any) (bool, error) {
+func evaluateExpression(expr string, variables model.JSONMap) (bool, error) {
 	if strings.TrimSpace(expr) == "" {
 		return true, nil
 	}
@@ -36,7 +37,7 @@ func evaluateExpression(expr string, variables map[string]any) (bool, error) {
 	if err != nil {
 		return false, err
 	}
-	result, err := parsed.Evaluate(variables)
+	result, err := parsed.Evaluate(map[string]any(variables))
 	if err != nil {
 		return false, err
 	}

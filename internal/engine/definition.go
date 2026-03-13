@@ -61,7 +61,7 @@ func (e *Engine) PublishDef(ctx context.Context, in model.PublishDefInput) (mode
 			DefID:       def.ID,
 			VersionNo:   versionNo + 1,
 			Status:      constants.DefStatusActive,
-			SchemaJSON:  in.SchemaJSON,
+			SchemaJSON:  model.JSONMap(in.SchemaJSON),
 			PublishedBy: in.PublishedBy,
 			PublishedAt: &now,
 			CreatedBy:   in.PublishedBy,

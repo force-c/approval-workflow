@@ -12,10 +12,13 @@ func AutoMigrate(db *gorm.DB) error {
 		&model.DefVersion{},
 		&model.Node{},
 		&model.Edge{},
-		&model.Instance{},
-		&model.InstanceNode{},
-		&model.Task{},
-		&model.Transition{},
-		&model.TaskHistory{},
+		&model.RuInstance{},
+		&model.RuInstanceNode{},
+		&model.RuTask{},
+		&model.RuTransition{},
+		&model.HiInstance{},
+		&model.HiInstanceNode{},
+		&model.HiTask{},
+		&model.HiTransition{},
 	)
 }
