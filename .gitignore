@@ -1,0 +1,23 @@
+.idea/
+.DS_Store
+
+# Go build output
+*.exe
+*.exe~
+*.dll
+*.so
+*.dylib
+*.a
+*.o
+*.obj
+*.out
+*.test
+
+# Go coverage output
+coverage.out
+*.coverprofile
+
+# Common local build directories
+bin/
+dist/
+build/

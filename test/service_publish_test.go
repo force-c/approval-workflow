@@ -1,7 +1,6 @@
 package workflow_test
 
 import (
-	"context"
 	"testing"
 
 	"github.com/force-gc/approval-workflow/internal/constants"
@@ -11,8 +10,8 @@ import (
 
 // runPublishScenario 验证部署首次发布后会创建 rev=1 的流程定义，并写入完整快照。
 func runPublishScenario(t *testing.T) {
-	ctx := context.Background()
 	suffix := uniqueSuffix(t)
+	ctx := tenantCtx(suffix)
 	org := newFakeOrg(suffix)
 	svc, db := newTestEnv(t, org)
 
@@ -94,8 +93,8 @@ func TestPublish(t *testing.T) {
 
 // runPublishNextRevScenario 验证同一部署再次发布时会生成 rev=2，并切换当前生效版本。
 func runPublishNextRevScenario(t *testing.T) {
-	ctx := context.Background()
 	suffix := uniqueSuffix(t)
+	ctx := tenantCtx(suffix)
 	org := newFakeOrg(suffix)
 	svc, db := newTestEnv(t, org)
 

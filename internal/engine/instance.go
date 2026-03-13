@@ -14,9 +14,13 @@ func (e *Engine) StartInstance(ctx context.Context, in model.StartInstanceInput)
 	if in.DeploymentCode == "" || in.StarterID == "" {
 		return model.Instance{}, model.ErrInvalidArgument
 	}
+	tenantID, err := currentTenantID(ctx)
+	if err != nil {
+		return model.Instance{}, err
+	}
 
 	var out model.RuInstance
-	err := e.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
+	err = e.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
 		deployment, err := e.repos.Defs.GetByCode(ctx, tx, in.DeploymentCode)
 		if err != nil {
 			return err
@@ -35,6 +39,7 @@ func (e *Engine) StartInstance(ctx context.Context, in model.StartInstanceInput)
 		}
 
 		instance, err := e.repos.RuInstances.Create(ctx, tx, model.RuInstance{
+			TenantID:         tenantID,
 			DeploymentID:     deployment.ID,
 			ProcDefID:        procDef.ID,
 			ProcDefCode:      deployment.Code,
@@ -120,6 +125,24 @@ func (e *Engine) GetInstanceDetail(ctx context.Context, instanceID int64) (model
 	}, nil
 }
 
+// ListInstanceTasks 查询实例关联的任务列表，自动兼容运行态与历史态。
+func (e *Engine) ListInstanceTasks(ctx context.Context, instanceID int64) ([]model.Task, error) {
+	detail, err := e.GetInstanceDetail(ctx, instanceID)
+	if err != nil {
+		return nil, err
+	}
+	return detail.Tasks, nil
+}
+
+// ListInstanceTransitions 查询实例关联的流转轨迹，自动兼容运行态与历史态。
+func (e *Engine) ListInstanceTransitions(ctx context.Context, instanceID int64) ([]model.Transition, error) {
+	detail, err := e.GetInstanceDetail(ctx, instanceID)
+	if err != nil {
+		return nil, err
+	}
+	return detail.Transitions, nil
+}
+
 // finishInstance 把实例推进到完成态并清空当前活跃节点。
 func (e *Engine) finishInstance(ctx context.Context, tx *gorm.DB, instance model.RuInstance, instanceNode model.RuInstanceNode) error {
 	if err := e.completeNode(ctx, tx, instanceNode, constants.InstanceNodeStatusDone); err != nil {
@@ -157,6 +180,7 @@ func (e *Engine) archiveInstance(ctx context.Context, tx *gorm.DB, instanceID in
 	now := time.Now()
 	if _, err := e.repos.HiInstances.Create(ctx, tx, model.HiInstance{
 		ID:               instance.ID,
+		TenantID:         instance.TenantID,
 		DeploymentID:     instance.DeploymentID,
 		ProcDefID:        instance.ProcDefID,
 		ProcDefCode:      instance.ProcDefCode,
@@ -203,6 +227,7 @@ func toHiInstanceNodes(items []model.RuInstanceNode, archivedAt *time.Time) []mo
 	for _, item := range items {
 		out = append(out, model.HiInstanceNode{
 			ID:            item.ID,
+			TenantID:      item.TenantID,
 			InstanceID:    item.InstanceID,
 			ProcDefID:     item.ProcDefID,
 			NodeCode:      item.NodeCode,
@@ -228,6 +253,7 @@ func toHiTasks(items []model.RuTask, archivedAt *time.Time) []model.HiTask {
 	for _, item := range items {
 		out = append(out, model.HiTask{
 			ID:             item.ID,
+			TenantID:       item.TenantID,
 			InstanceID:     item.InstanceID,
 			InstanceNodeID: item.InstanceNodeID,
 			ProcDefID:      item.ProcDefID,
@@ -261,6 +287,7 @@ func toHiTransitions(items []model.RuTransition, archivedAt *time.Time) []model.
 	for _, item := range items {
 		out = append(out, model.HiTransition{
 			ID:                item.ID,
+			TenantID:          item.TenantID,
 			InstanceID:        item.InstanceID,
 			InstanceNodeID:    item.InstanceNodeID,
 			TaskID:            item.TaskID,
@@ -281,6 +308,7 @@ func toHiTransitions(items []model.RuTransition, archivedAt *time.Time) []model.
 func toInstance(item model.RuInstance) model.Instance {
 	return model.Instance{
 		ID:               item.ID,
+		TenantID:         item.TenantID,
 		DeploymentID:     item.DeploymentID,
 		ProcDefID:        item.ProcDefID,
 		ProcDefCode:      item.ProcDefCode,
@@ -303,6 +331,7 @@ func toInstance(item model.RuInstance) model.Instance {
 func toInstanceFromHi(item model.HiInstance) model.Instance {
 	return model.Instance{
 		ID:               item.ID,
+		TenantID:         item.TenantID,
 		DeploymentID:     item.DeploymentID,
 		ProcDefID:        item.ProcDefID,
 		ProcDefCode:      item.ProcDefCode,
@@ -327,6 +356,7 @@ func toInstanceNodesFromRu(items []model.RuInstanceNode) []model.InstanceNode {
 	for _, item := range items {
 		out = append(out, model.InstanceNode{
 			ID:            item.ID,
+			TenantID:      item.TenantID,
 			InstanceID:    item.InstanceID,
 			ProcDefID:     item.ProcDefID,
 			NodeCode:      item.NodeCode,
@@ -351,6 +381,7 @@ func toInstanceNodesFromHi(items []model.HiInstanceNode) []model.InstanceNode {
 	for _, item := range items {
 		out = append(out, model.InstanceNode{
 			ID:            item.ID,
+			TenantID:      item.TenantID,
 			InstanceID:    item.InstanceID,
 			ProcDefID:     item.ProcDefID,
 			NodeCode:      item.NodeCode,
@@ -375,6 +406,7 @@ func toTasksFromRu(items []model.RuTask) []model.Task {
 	for _, item := range items {
 		out = append(out, model.Task{
 			ID:             item.ID,
+			TenantID:       item.TenantID,
 			InstanceID:     item.InstanceID,
 			InstanceNodeID: item.InstanceNodeID,
 			ProcDefID:      item.ProcDefID,
@@ -407,6 +439,7 @@ func toTasksFromHi(items []model.HiTask) []model.Task {
 	for _, item := range items {
 		out = append(out, model.Task{
 			ID:             item.ID,
+			TenantID:       item.TenantID,
 			InstanceID:     item.InstanceID,
 			InstanceNodeID: item.InstanceNodeID,
 			ProcDefID:      item.ProcDefID,
@@ -439,6 +472,7 @@ func toTransitionsFromRu(items []model.RuTransition) []model.Transition {
 	for _, item := range items {
 		out = append(out, model.Transition{
 			ID:                item.ID,
+			TenantID:          item.TenantID,
 			InstanceID:        item.InstanceID,
 			InstanceNodeID:    item.InstanceNodeID,
 			TaskID:            item.TaskID,
@@ -460,6 +494,7 @@ func toTransitionsFromHi(items []model.HiTransition) []model.Transition {
 	for _, item := range items {
 		out = append(out, model.Transition{
 			ID:                item.ID,
+			TenantID:          item.TenantID,
 			InstanceID:        item.InstanceID,
 			InstanceNodeID:    item.InstanceNodeID,
 			TaskID:            item.TaskID,

@@ -1,7 +1,6 @@
 package workflow_test
 
 import (
-	"context"
 	"testing"
 
 	"github.com/force-gc/approval-workflow/internal/constants"
@@ -10,8 +9,8 @@ import (
 
 // runLinearScenario 演示简单线性审批：主管审批后由财务确认，最后结束。
 func runLinearScenario(t *testing.T) {
-	ctx := context.Background()
 	suffix := uniqueSuffix(t)
+	ctx := tenantCtx(suffix)
 	org := newFakeOrg(suffix)
 	leader := org.addUser("leader", "直属主管")
 	finance := org.addUser("finance", "财务")

@@ -11,6 +11,7 @@
 - `wf_re_*` 表示流程定义模型
 - `wf_ru_*` 表示运行时数据
 - `wf_hi_*` 表示历史数据
+- `tenant_id` 表示业务租户标识
 
 ## 核心模型
 
@@ -68,6 +69,33 @@
 
 ## 运行时推进规则
 
+## 多租户边界
+
+引擎按两层服务边界提供多租户能力：
+
+- `Service`
+  - 面向业务系统
+  - 强制使用当前租户
+  - 所有读写优先使用 `context` 中的 `tenant_id`
+  - 如果未显式传租户，但服务构造时配置了默认租户，则回退使用默认租户
+  - 如果显式租户和默认租户都不存在，则直接返回错误，不执行任何处理
+- `AdminService`
+  - 面向平台运维或超管查询
+  - 只提供只读能力
+  - 支持 `Current / Many / All` 三种租户作用域
+  - 当前已提供：
+    - `GetInstanceDetail`
+    - `ListDefs`
+    - `ListProcDefs`
+    - `ListInstanceTasks`
+    - `ListInstanceTransitions`
+
+约束：
+
+- 业务写操作不支持忽略租户
+- 跨租户能力只放在管理查询层
+- 运行时和归档迁移都会保留原始 `tenant_id`
+
 ### 发起流程
 
 1. 根据流程编码读取 `wf_re_deployment`
@@ -77,6 +105,13 @@
 5. 激活开始节点，写入 `wf_ru_instance_node`
 6. 写入 `wf_ru_transition(start)`
 7. 根据节点类型自动推进或生成 `wf_ru_task`
+
+补充：
+
+- 当前租户优先从 `context` 读取
+- 如果 `context` 中没有租户，并且服务配置了默认租户，则使用默认租户
+- 如果两者都没有，则直接返回 `tenant is required`
+- 新创建的 deployment / proc_def / instance / task / transition 都会带上同一个 `tenant_id`
 
 ### 审批通过
 

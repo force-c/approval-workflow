@@ -14,8 +14,13 @@ func (e *Engine) CreateDef(ctx context.Context, in model.CreateDefInput) (model.
 	if in.Code == "" || in.Name == "" || in.CreatedBy == "" {
 		return model.Deployment{}, model.ErrInvalidArgument
 	}
+	tenantID, err := currentTenantID(ctx)
+	if err != nil {
+		return model.Deployment{}, err
+	}
 
 	out, err := e.repos.Defs.Create(ctx, e.db, model.Deployment{
+		TenantID:  tenantID,
 		Code:      in.Code,
 		Name:      in.Name,
 		Category:  in.Category,
@@ -38,9 +43,13 @@ func (e *Engine) PublishDef(ctx context.Context, in model.PublishDefInput) (mode
 	if in.DeploymentCode == "" || len(in.Nodes) == 0 {
 		return model.ProcDef{}, model.ErrInvalidArgument
 	}
+	tenantID, err := currentTenantID(ctx)
+	if err != nil {
+		return model.ProcDef{}, err
+	}
 
 	var out model.ProcDef
-	err := e.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
+	err = e.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
 		deployment, err := e.repos.Defs.GetByCode(ctx, tx, in.DeploymentCode)
 		if err != nil {
 			return err
@@ -58,6 +67,7 @@ func (e *Engine) PublishDef(ctx context.Context, in model.PublishDefInput) (mode
 
 		now := time.Now()
 		procDef, err := e.repos.DefVersions.Create(ctx, tx, model.ProcDef{
+			TenantID:     tenantID,
 			DeploymentID: deployment.ID,
 			Rev:          maxRev + 1,
 			Status:       constants.DefStatusActive,
@@ -73,6 +83,7 @@ func (e *Engine) PublishDef(ctx context.Context, in model.PublishDefInput) (mode
 
 		nodes := make([]model.Node, 0, len(in.Nodes))
 		for _, node := range in.Nodes {
+			node.TenantID = tenantID
 			node.DeploymentID = deployment.ID
 			node.ProcDefID = procDef.ID
 			nodes = append(nodes, node)
@@ -80,6 +91,7 @@ func (e *Engine) PublishDef(ctx context.Context, in model.PublishDefInput) (mode
 
 		edges := make([]model.Edge, 0, len(in.Edges))
 		for _, edge := range in.Edges {
+			edge.TenantID = tenantID
 			edge.DeploymentID = deployment.ID
 			edge.ProcDefID = procDef.ID
 			edges = append(edges, edge)
@@ -116,6 +128,32 @@ func (e *Engine) PublishDef(ctx context.Context, in model.PublishDefInput) (mode
 
 	if e.logger != nil {
 		e.logger.Infow(ctx, "workflow.def.published", "code", out.DeploymentCode, "rev", out.Rev)
+	}
+	return out, nil
+}
+
+// ListDefs 查询指定作用域下的流程部署。
+func (e *Engine) ListDefs(ctx context.Context, code string) ([]model.Deployment, error) {
+	return e.repos.Defs.List(ctx, e.db, code)
+}
+
+// ListProcDefs 查询指定作用域下的流程定义版本。
+func (e *Engine) ListProcDefs(ctx context.Context, deploymentCode string) ([]model.ProcDef, error) {
+	deployments, err := e.repos.Defs.List(ctx, e.db, deploymentCode)
+	if err != nil {
+		return nil, err
+	}
+	out := make([]model.ProcDef, 0)
+	for _, deployment := range deployments {
+		procDefs, err := e.repos.DefVersions.ListByDeploymentID(ctx, e.db, deployment.ID)
+		if err != nil {
+			return nil, err
+		}
+		for idx := range procDefs {
+			procDefs[idx].DeploymentCode = deployment.Code
+			procDefs[idx].DeploymentName = deployment.Name
+		}
+		out = append(out, procDefs...)
 	}
 	return out, nil
 }

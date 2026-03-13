@@ -103,6 +103,7 @@ func (e *Engine) ApproveTask(ctx context.Context, in model.ApproveTaskInput) err
 			return err
 		}
 		if _, err := e.repos.RuTransitions.Create(ctx, tx, model.RuTransition{
+			TenantID:          task.TenantID,
 			InstanceID:        task.InstanceID,
 			InstanceNodeID:    task.InstanceNodeID,
 			TaskID:            task.ID,
@@ -186,6 +187,7 @@ func (e *Engine) RejectTask(ctx context.Context, in model.RejectTaskInput) error
 		}
 
 		if _, err := e.repos.RuTransitions.Create(ctx, tx, model.RuTransition{
+			TenantID:          task.TenantID,
 			InstanceID:        task.InstanceID,
 			InstanceNodeID:    task.InstanceNodeID,
 			TaskID:            task.ID,
@@ -240,9 +242,11 @@ func (e *Engine) createUserTasks(ctx context.Context, tx *gorm.DB, instance mode
 		return model.ErrUnsupportedAssignee
 	}
 
-	if len(assignees) == 1 {
+	shareByCandidates := node.AssigneeType == constants.AssigneeTypeRoleID || len(assignees) > 1
+	if !shareByCandidates && len(assignees) == 1 {
 		assignee := assignees[0]
 		_, err = e.repos.RuTasks.CreateBatch(ctx, tx, []model.RuTask{{
+			TenantID:       instance.TenantID,
 			InstanceID:     instance.ID,
 			InstanceNodeID: instanceNode.ID,
 			ProcDefID:      instance.ProcDefID,
@@ -266,6 +270,7 @@ func (e *Engine) createUserTasks(ctx context.Context, tx *gorm.DB, instance mode
 			candidateUsers = append(candidateUsers, assignee.ID)
 		}
 		_, err = e.repos.RuTasks.CreateBatch(ctx, tx, []model.RuTask{{
+			TenantID:       instance.TenantID,
 			InstanceID:     instance.ID,
 			InstanceNodeID: instanceNode.ID,
 			ProcDefID:      instance.ProcDefID,
@@ -303,6 +308,7 @@ func (e *Engine) createDynamicRoleTask(ctx context.Context, tx *gorm.DB, instanc
 	}
 
 	_, err = e.repos.RuTasks.CreateBatch(ctx, tx, []model.RuTask{{
+		TenantID:       instance.TenantID,
 		InstanceID:     instance.ID,
 		InstanceNodeID: instanceNode.ID,
 		ProcDefID:      instance.ProcDefID,

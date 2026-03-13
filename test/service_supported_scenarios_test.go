@@ -6,6 +6,8 @@ import "testing"
 func TestSupportedScenarios(t *testing.T) {
 	t.Run("publish", runPublishScenario)
 	t.Run("publish_next_rev", runPublishNextRevScenario)
+	t.Run("tenant", runTenantScenario)
+	t.Run("default_tenant", runDefaultTenantScenario)
 	t.Run("linear", runLinearScenario)
 	t.Run("gateway_exclusive", runExclusiveGatewayScenario)
 	t.Run("gateway_parallel", runParallelGatewayScenario)

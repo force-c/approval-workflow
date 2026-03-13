@@ -56,6 +56,7 @@ func (e *Engine) findStartNode(g graph) (model.Node, error) {
 func (e *Engine) activateNode(ctx context.Context, tx *gorm.DB, instance model.RuInstance, node model.Node, fromNodeCode string, nodeVariables map[string]any, operatorID string, operatorName string, comment string, transitionType string, taskID int64) error {
 	now := time.Now()
 	instanceNode, err := e.repos.RuInstanceNodes.Create(ctx, tx, model.RuInstanceNode{
+		TenantID:      instance.TenantID,
 		InstanceID:    instance.ID,
 		ProcDefID:     instance.ProcDefID,
 		NodeCode:      node.NodeCode,
@@ -72,6 +73,7 @@ func (e *Engine) activateNode(ctx context.Context, tx *gorm.DB, instance model.R
 	}
 
 	if _, err := e.repos.RuTransitions.Create(ctx, tx, model.RuTransition{
+		TenantID:          instance.TenantID,
 		InstanceID:        instance.ID,
 		InstanceNodeID:    instanceNode.ID,
 		TaskID:            taskID,

@@ -1,17 +1,48 @@
 package workflow_test
 
 import (
-	"context"
 	"testing"
 
 	"github.com/force-gc/approval-workflow/internal/constants"
 	workflow "github.com/force-gc/approval-workflow/pkg/workflow"
 )
 
+func Test1(t *testing.T) {
+
+	strings, i := maxLen("abcabcabababc")
+	t.Log(i)
+	t.Log(strings)
+}
+
+func maxLen(s string) ([]string, int) {
+
+	last := make(map[byte]int)
+	l, res := 0, 0
+	results := []string{}
+	for r := 0; r < len(s); r++ {
+		ch := s[r]
+		if i, ok := last[ch]; ok {
+			if i+1 > l {
+				l = i + 1
+			}
+		}
+		last[ch] = r
+		curLen := r - l + 1
+		if curLen > res {
+			res = curLen
+			results = []string{s[l : r+1]}
+		} else if curLen == res {
+			results = append(results, s[l:r+1])
+		}
+	}
+	return results, res
+
+}
+
 // runArchiveScenario 演示流程结束后，运行时数据会从 ru 表迁移到 hi 表。
 func runArchiveScenario(t *testing.T) {
-	ctx := context.Background()
 	suffix := uniqueSuffix(t)
+	ctx := tenantCtx(suffix)
 	org := newFakeOrg(suffix)
 	reviewer := org.addUser("reviewer", "审批人")
 	starter := org.addUser("starter", "发起人")

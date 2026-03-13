@@ -1,7 +1,6 @@
 package workflow_test
 
 import (
-	"context"
 	"errors"
 	"testing"
 
@@ -12,8 +11,8 @@ import (
 
 // runAssignmentSnapshotScenario 演示快照共享模式会在节点进入时固化候选用户，后补成员看不到旧待办。
 func runAssignmentSnapshotScenario(t *testing.T) {
-	ctx := context.Background()
 	suffix := uniqueSuffix(t)
+	ctx := tenantCtx(suffix)
 	org := newFakeOrg(suffix)
 	starter := org.addUser("starter", "发起人")
 	leader := org.addUser("leader", "组长A", "leader_role")
@@ -78,8 +77,8 @@ func TestAssignmentSnapshot(t *testing.T) {
 
 // runAssignmentDynamicScenario 演示动态共享任务需要先认领，再由认领人处理。
 func runAssignmentDynamicScenario(t *testing.T) {
-	ctx := context.Background()
 	suffix := uniqueSuffix(t)
+	ctx := tenantCtx(suffix)
 	org := newFakeOrg(suffix)
 	starter := org.addUser("starter", "发起人")
 	late := org.addUser("late", "后来加入的组长", "leader_role")
@@ -180,8 +179,8 @@ func TestAssignmentDynamic(t *testing.T) {
 
 // runSnapshotSharedClaimScenario 演示快照共享任务也支持认领，任一候选人处理即可。
 func runSnapshotSharedClaimScenario(t *testing.T) {
-	ctx := context.Background()
 	suffix := uniqueSuffix(t)
+	ctx := tenantCtx(suffix)
 	org := newFakeOrg(suffix)
 	starter := org.addUser("starter", "发起人")
 	leaderA := org.addUser("leader_a", "组长A", "leader_role")

@@ -6,8 +6,10 @@
 - `re` 表示流程模型定义数据
 - `ru` 表示实时运行数据
 - `hi` 表示永久历史数据
+- 所有业务表统一增加 `tenant_id varchar(64) not null`
 - 流程实例发起时固定绑定一个 `proc_def_id`
 - 流程结束时，将该实例相关的运行时数据从 `wf_ru_*` 迁移到 `wf_hi_*`
+- 业务服务运行时，租户解析顺序为：`context` 显式租户 -> 服务默认租户 -> 返回错误
 
 ## 表分层
 
@@ -45,6 +47,7 @@
 | 属性 | 类型 | 说明 |
 | --- | --- | --- |
 | `id` | `bigserial` | 主键 |
+| `tenant_id` | `varchar(64)` | 租户 ID，和 `code` 组成租户内唯一约束 |
 | `code` | `varchar(64)` | 流程编码，唯一 |
 | `name` | `varchar(128)` | 流程名称 |
 | `category` | `varchar(64)` | 流程分类 |
@@ -61,6 +64,7 @@
 | 属性 | 类型 | 说明 |
 | --- | --- | --- |
 | `id` | `bigserial` | 主键 |
+| `tenant_id` | `varchar(64)` | 租户 ID |
 | `deployment_id` | `bigint` | 关联 `wf_re_deployment.id` |
 | `rev` | `int` | 定义版本号，按部署递增 |
 | `status` | `varchar(16)` | 版本状态：`active` / `inactive` |
@@ -77,6 +81,7 @@
 | 属性 | 类型 | 说明 |
 | --- | --- | --- |
 | `id` | `bigserial` | 主键 |
+| `tenant_id` | `varchar(64)` | 租户 ID |
 | `deployment_id` | `bigint` | 关联 `wf_re_deployment.id` |
 | `proc_def_id` | `bigint` | 关联 `wf_re_proc_def.id` |
 | `node_code` | `varchar(64)` | 节点编码，同版本内唯一 |
@@ -102,6 +107,7 @@
 | 属性 | 类型 | 说明 |
 | --- | --- | --- |
 | `id` | `bigserial` | 主键 |
+| `tenant_id` | `varchar(64)` | 租户 ID |
 | `deployment_id` | `bigint` | 关联 `wf_re_deployment.id` |
 | `proc_def_id` | `bigint` | 关联 `wf_re_proc_def.id` |
 | `from_node_code` | `varchar(64)` | 来源节点编码 |
@@ -119,6 +125,7 @@
 | 属性 | 类型 | 说明 |
 | --- | --- | --- |
 | `id` | `bigserial` | 主键 |
+| `tenant_id` | `varchar(64)` | 租户 ID |
 | `deployment_id` | `bigint` | 关联 `wf_re_deployment.id` |
 | `proc_def_id` | `bigint` | 关联 `wf_re_proc_def.id` |
 | `proc_def_code` | `varchar(64)` | 冗余定义编码 |
@@ -141,6 +148,7 @@
 | 属性 | 类型 | 说明 |
 | --- | --- | --- |
 | `id` | `bigserial` | 主键 |
+| `tenant_id` | `varchar(64)` | 租户 ID |
 | `instance_id` | `bigint` | 关联 `wf_ru_instance.id` |
 | `proc_def_id` | `bigint` | 关联 `wf_re_proc_def.id` |
 | `node_code` | `varchar(64)` | 节点编码 |
@@ -167,6 +175,7 @@
 | 属性 | 类型 | 说明 |
 | --- | --- | --- |
 | `id` | `bigserial` | 主键 |
+| `tenant_id` | `varchar(64)` | 租户 ID |
 | `instance_id` | `bigint` | 关联 `wf_ru_instance.id` |
 | `instance_node_id` | `bigint` | 关联 `wf_ru_instance_node.id` |
 | `proc_def_id` | `bigint` | 关联 `wf_re_proc_def.id` |
@@ -203,6 +212,7 @@
 | 属性 | 类型 | 说明 |
 | --- | --- | --- |
 | `id` | `bigserial` | 主键 |
+| `tenant_id` | `varchar(64)` | 租户 ID |
 | `instance_id` | `bigint` | 关联 `wf_ru_instance.id` |
 | `instance_node_id` | `bigint` | 关联 `wf_ru_instance_node.id` |
 | `task_id` | `bigint` | 关联 `wf_ru_task.id`，可空 |
@@ -248,15 +258,32 @@
 3. 分别写入 `wf_hi_instance`、`wf_hi_instance_node`、`wf_hi_task`、`wf_hi_transition`
 4. 删除该实例在 `wf_ru_*` 表中的全部记录
 
+## 多租户约定
+
+- 业务服务接口统一从 `context` 中读取当前 `tenant_id`
+- 正常业务写入和查询默认都带租户过滤
+- 平台只读管理查询可通过租户作用域选择：
+  - `Current`：当前上下文租户
+  - `Many`：指定一个或多个租户
+  - `All`：忽略租户过滤
+- `All` 仅建议用于管理查询，不用于业务写操作
+
 ## 索引建议
 
-- `wf_re_deployment.code` 唯一
-- `wf_re_proc_def(deployment_id, rev)` 唯一
-- `wf_re_node(proc_def_id, node_code)` 唯一
+- `wf_re_deployment(tenant_id, code)` 唯一
+- `wf_re_proc_def(tenant_id, deployment_id, rev)` 唯一
+- `wf_re_node(tenant_id, proc_def_id, node_code)` 唯一
 - `wf_re_edge(proc_def_id, from_node_code)` 建索引
+- `wf_re_edge(tenant_id, proc_def_id, from_node_code)` 更适合多租户查询
 - `wf_ru_instance(starter_id, status)` 建索引
+- `wf_ru_instance(tenant_id, starter_id, status)` 更适合多租户查询
 - `wf_ru_task(assignment_mode, assignee_id, task_status, is_active)` 建索引
+- `wf_ru_task(tenant_id, assignment_mode, assignee_id, task_status, is_active)` 更适合多租户查询
 - `wf_ru_transition(instance_id, created_at)` 建索引
+- `wf_ru_transition(tenant_id, instance_id, created_at)` 更适合多租户查询
 - `wf_hi_task(instance_id)` 建索引
+- `wf_hi_task(tenant_id, instance_id)` 更适合多租户查询
 - `wf_hi_task(assignment_mode, assignee_id, finished_at)` 建索引
+- `wf_hi_task(tenant_id, assignment_mode, assignee_id, finished_at)` 更适合多租户查询
 - `wf_hi_transition(instance_id, created_at)` 建索引
+- `wf_hi_transition(tenant_id, instance_id, created_at)` 更适合多租户查询

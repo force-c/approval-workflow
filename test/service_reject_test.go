@@ -1,7 +1,6 @@
 package workflow_test
 
 import (
-	"context"
 	"testing"
 
 	"github.com/force-gc/approval-workflow/internal/constants"
@@ -10,8 +9,8 @@ import (
 
 // runRejectResubmitScenario 演示权限申请被老板驳回后，申请人修改并重新提交，流程直接回到老板审批。
 func runRejectResubmitScenario(t *testing.T) {
-	ctx := context.Background()
 	suffix := uniqueSuffix(t)
+	ctx := tenantCtx(suffix)
 	org := newFakeOrg(suffix)
 	applicant := org.addUser("applicant", "申请人")
 	leader := org.addUser("leader", "组长")

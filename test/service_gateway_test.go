@@ -1,7 +1,6 @@
 package workflow_test
 
 import (
-	"context"
 	"testing"
 
 	"github.com/force-gc/approval-workflow/internal/constants"
@@ -10,8 +9,8 @@ import (
 
 // runExclusiveGatewayScenario 演示排他网关：请假天数小于 3 天直接结束，否则走老板审批。
 func runExclusiveGatewayScenario(t *testing.T) {
-	ctx := context.Background()
 	suffix := uniqueSuffix(t)
+	ctx := tenantCtx(suffix)
 	org := newFakeOrg(suffix)
 	shortLeader := org.addUser("short_leader", "短假主管")
 	longLeader := org.addUser("long_leader", "长假主管")

@@ -17,6 +17,8 @@ var (
 	ErrTaskNotClaimable     = errors.New("workflow: task is not claimable")
 	ErrTaskAlreadyClaimed   = errors.New("workflow: task already claimed")
 	ErrInstanceNotFound     = errors.New("workflow: instance not found")
+	ErrTenantRequired       = errors.New("workflow: tenant is required")
+	ErrInvalidTenantScope   = errors.New("workflow: invalid tenant scope")
 	ErrUnsupportedAssignee  = errors.New("workflow: unsupported assignee type")
 	ErrNoMatchedEdge        = errors.New("workflow: no matched edge")
 	ErrRejectTargetNotFound = errors.New("workflow: reject target not found")

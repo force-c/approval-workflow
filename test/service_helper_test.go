@@ -141,6 +141,10 @@ func uniqueSuffix(t *testing.T) string {
 	return name + "_" + time.Now().Format("150405000")
 }
 
+func tenantCtx(suffix string) context.Context {
+	return workflow.WithTenantID(context.Background(), "tenant_"+suffix)
+}
+
 // publishTestDef 创建并发布测试流程定义。
 func publishTestDef(t *testing.T, ctx context.Context, svc workflow.Service, code string, name string, nodes []workflow.Node, edges []workflow.Edge) {
 	t.Helper()

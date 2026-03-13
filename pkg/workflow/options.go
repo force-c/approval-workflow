@@ -10,10 +10,11 @@ type Assignee = engine.Assignee
 type AssigneeResolver = engine.AssigneeResolver
 
 type options struct {
-	db          *gorm.DB
-	logger      Logger
-	autoMigrate bool
-	resolver    AssigneeResolver
+	db            *gorm.DB
+	logger        Logger
+	autoMigrate   bool
+	resolver      AssigneeResolver
+	defaultTenant string
 }
 
 // Option 定义服务构造选项。
@@ -44,5 +45,13 @@ func WithAutoMigrate(enabled bool) Option {
 func WithAssigneeResolver(resolver AssigneeResolver) Option {
 	return func(o *options) {
 		o.resolver = resolver
+	}
+}
+
+// WithDefaultTenant 配置默认租户。
+// 当上下文中没有显式传入租户时，业务服务会回退到该租户。
+func WithDefaultTenant(tenantID string) Option {
+	return func(o *options) {
+		o.defaultTenant = tenantID
 	}
 }

@@ -1,7 +1,6 @@
 package workflow_test
 
 import (
-	"context"
 	"testing"
 
 	"github.com/force-gc/approval-workflow/internal/constants"
@@ -10,8 +9,8 @@ import (
 
 // runParallelGatewayScenario 演示并行审批：安全和运维都完成后，流程才会结束。
 func runParallelGatewayScenario(t *testing.T) {
-	ctx := context.Background()
 	suffix := uniqueSuffix(t)
+	ctx := tenantCtx(suffix)
 	org := newFakeOrg(suffix)
 	security := org.addUser("security", "安全审批人")
 	ops := org.addUser("ops", "运维审批人")
