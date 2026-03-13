@@ -9,8 +9,8 @@ import (
 )
 
 type (
-	Def                = model.Def
-	DefVersion         = model.DefVersion
+	Def                = model.Deployment
+	DefVersion         = model.ProcDef
 	Node               = model.Node
 	Edge               = model.Edge
 	Instance           = model.Instance

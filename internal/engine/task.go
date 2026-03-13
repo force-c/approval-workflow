@@ -176,7 +176,7 @@ func (e *Engine) RejectTask(ctx context.Context, in model.RejectTaskInput) error
 			return err
 		}
 
-		g, err := e.loadGraph(ctx, tx, instance.DefVersionID)
+		g, err := e.loadGraph(ctx, tx, instance.ProcDefID)
 		if err != nil {
 			return err
 		}
@@ -245,7 +245,7 @@ func (e *Engine) createUserTasks(ctx context.Context, tx *gorm.DB, instance mode
 		_, err = e.repos.RuTasks.CreateBatch(ctx, tx, []model.RuTask{{
 			InstanceID:     instance.ID,
 			InstanceNodeID: instanceNode.ID,
-			DefVersionID:   instance.DefVersionID,
+			ProcDefID:      instance.ProcDefID,
 			NodeCode:       node.NodeCode,
 			NodeName:       node.NodeName,
 			TaskName:       node.NodeName,
@@ -268,7 +268,7 @@ func (e *Engine) createUserTasks(ctx context.Context, tx *gorm.DB, instance mode
 		_, err = e.repos.RuTasks.CreateBatch(ctx, tx, []model.RuTask{{
 			InstanceID:     instance.ID,
 			InstanceNodeID: instanceNode.ID,
-			DefVersionID:   instance.DefVersionID,
+			ProcDefID:      instance.ProcDefID,
 			NodeCode:       node.NodeCode,
 			NodeName:       node.NodeName,
 			TaskName:       node.NodeName,
@@ -305,7 +305,7 @@ func (e *Engine) createDynamicRoleTask(ctx context.Context, tx *gorm.DB, instanc
 	_, err = e.repos.RuTasks.CreateBatch(ctx, tx, []model.RuTask{{
 		InstanceID:     instance.ID,
 		InstanceNodeID: instanceNode.ID,
-		DefVersionID:   instance.DefVersionID,
+		ProcDefID:      instance.ProcDefID,
 		NodeCode:       node.NodeCode,
 		NodeName:       node.NodeName,
 		TaskName:       node.NodeName,
@@ -366,7 +366,7 @@ func (e *Engine) resolveAssignees(ctx context.Context, assigneeType string, assi
 // resolveCandidateRoles 解析动态候选任务的角色标识集合。
 func (e *Engine) resolveCandidateRoles(assigneeType string, assigneeValue string, variables map[string]any) ([]string, error) {
 	switch assigneeType {
-	case constants.AssigneeTypeRoleID, constants.AssigneeTypeRoleName:
+	case constants.AssigneeTypeRoleID:
 		return splitValues(assigneeValue), nil
 	case constants.AssigneeTypeVariable:
 		value, ok := variables[trimVariablePrefix(assigneeValue)]

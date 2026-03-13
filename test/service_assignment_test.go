@@ -10,8 +10,8 @@ import (
 	workflow "github.com/force-gc/approval-workflow/pkg/workflow"
 )
 
-// TestAssignmentSnapshot 演示快照共享模式会在节点进入时固化候选用户，后补成员看不到旧待办。
-func TestAssignmentSnapshot(t *testing.T) {
+// runAssignmentSnapshotScenario 演示快照共享模式会在节点进入时固化候选用户，后补成员看不到旧待办。
+func runAssignmentSnapshotScenario(t *testing.T) {
 	ctx := context.Background()
 	suffix := uniqueSuffix(t)
 	org := newFakeOrg(suffix)
@@ -43,10 +43,10 @@ func TestAssignmentSnapshot(t *testing.T) {
 	)
 
 	if _, err := svc.StartInstance(ctx, workflow.StartInstanceInput{
-		DefCode:     defCode,
-		BusinessKey: "snapshot-" + suffix,
-		Title:       "快照共享审批-" + suffix,
-		StarterID:   starter.ID,
+		DeploymentCode: defCode,
+		BusinessKey:    "snapshot-" + suffix,
+		Name:           "快照共享审批-" + suffix,
+		StarterID:      starter.ID,
 	}); err != nil {
 		t.Fatalf("start snapshot instance: %v", err)
 	}
@@ -71,8 +71,13 @@ func TestAssignmentSnapshot(t *testing.T) {
 	}
 }
 
-// TestAssignmentDynamic 演示动态共享任务需要先认领，再由认领人处理。
-func TestAssignmentDynamic(t *testing.T) {
+// TestAssignmentSnapshot 单独执行快照共享审批场景。
+func TestAssignmentSnapshot(t *testing.T) {
+	runAssignmentSnapshotScenario(t)
+}
+
+// runAssignmentDynamicScenario 演示动态共享任务需要先认领，再由认领人处理。
+func runAssignmentDynamicScenario(t *testing.T) {
 	ctx := context.Background()
 	suffix := uniqueSuffix(t)
 	org := newFakeOrg(suffix)
@@ -104,10 +109,10 @@ func TestAssignmentDynamic(t *testing.T) {
 	)
 
 	if _, err := svc.StartInstance(ctx, workflow.StartInstanceInput{
-		DefCode:     defCode,
-		BusinessKey: "dynamic-" + suffix,
-		Title:       "动态角色审批-" + suffix,
-		StarterID:   starter.ID,
+		DeploymentCode: defCode,
+		BusinessKey:    "dynamic-" + suffix,
+		Name:           "动态角色审批-" + suffix,
+		StarterID:      starter.ID,
 	}); err != nil {
 		t.Fatalf("start dynamic instance: %v", err)
 	}
@@ -168,8 +173,13 @@ func TestAssignmentDynamic(t *testing.T) {
 	}
 }
 
-// TestSnapshotSharedClaim 演示快照共享任务也支持认领，任一候选人处理即可。
-func TestSnapshotSharedClaim(t *testing.T) {
+// TestAssignmentDynamic 单独执行动态角色共享审批场景。
+func TestAssignmentDynamic(t *testing.T) {
+	runAssignmentDynamicScenario(t)
+}
+
+// runSnapshotSharedClaimScenario 演示快照共享任务也支持认领，任一候选人处理即可。
+func runSnapshotSharedClaimScenario(t *testing.T) {
 	ctx := context.Background()
 	suffix := uniqueSuffix(t)
 	org := newFakeOrg(suffix)
@@ -201,10 +211,10 @@ func TestSnapshotSharedClaim(t *testing.T) {
 	)
 
 	if _, err := svc.StartInstance(ctx, workflow.StartInstanceInput{
-		DefCode:     defCode,
-		BusinessKey: "snapshot-shared-" + suffix,
-		Title:       "快照共享任务-" + suffix,
-		StarterID:   starter.ID,
+		DeploymentCode: defCode,
+		BusinessKey:    "snapshot-shared-" + suffix,
+		Name:           "快照共享任务-" + suffix,
+		StarterID:      starter.ID,
 	}); err != nil {
 		t.Fatalf("start snapshot shared instance: %v", err)
 	}
@@ -233,4 +243,9 @@ func TestSnapshotSharedClaim(t *testing.T) {
 	if !errors.Is(err, model.ErrTaskAlreadyClaimed) {
 		t.Fatalf("expected task already claimed, got %v", err)
 	}
+}
+
+// TestSnapshotSharedClaim 单独执行快照共享认领场景。
+func TestSnapshotSharedClaim(t *testing.T) {
+	runSnapshotSharedClaimScenario(t)
 }

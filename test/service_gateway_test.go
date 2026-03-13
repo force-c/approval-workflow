@@ -8,8 +8,8 @@ import (
 	workflow "github.com/force-gc/approval-workflow/pkg/workflow"
 )
 
-// TestGateway 演示排他网关：请假天数小于 3 天直接结束，否则走老板审批。
-func TestGateway(t *testing.T) {
+// runExclusiveGatewayScenario 演示排他网关：请假天数小于 3 天直接结束，否则走老板审批。
+func runExclusiveGatewayScenario(t *testing.T) {
 	ctx := context.Background()
 	suffix := uniqueSuffix(t)
 	org := newFakeOrg(suffix)
@@ -40,10 +40,10 @@ func TestGateway(t *testing.T) {
 	)
 
 	shortInstance, err := svc.StartInstance(ctx, workflow.StartInstanceInput{
-		DefCode:     defCode,
-		BusinessKey: "leave-short-" + suffix,
-		Title:       "短假单-" + suffix,
-		StarterID:   shortStarter.ID,
+		DeploymentCode: defCode,
+		BusinessKey:    "leave-short-" + suffix,
+		Name:           "短假单-" + suffix,
+		StarterID:      shortStarter.ID,
 		Variables: map[string]any{
 			"leader_id": shortLeader.ID,
 			"days":      2,
@@ -68,10 +68,10 @@ func TestGateway(t *testing.T) {
 	}
 
 	longInstance, err := svc.StartInstance(ctx, workflow.StartInstanceInput{
-		DefCode:     defCode,
-		BusinessKey: "leave-long-" + suffix,
-		Title:       "长假单-" + suffix,
-		StarterID:   longStarter.ID,
+		DeploymentCode: defCode,
+		BusinessKey:    "leave-long-" + suffix,
+		Name:           "长假单-" + suffix,
+		StarterID:      longStarter.ID,
 		Variables: map[string]any{
 			"leader_id": longLeader.ID,
 			"days":      5,
@@ -98,4 +98,9 @@ func TestGateway(t *testing.T) {
 	if longDetail.Instance.Status != constants.InstanceStatusCompleted {
 		t.Fatalf("expected long instance completed, got %s", longDetail.Instance.Status)
 	}
+}
+
+// TestGateway 单独执行排他网关场景。
+func TestGateway(t *testing.T) {
+	runExclusiveGatewayScenario(t)
 }

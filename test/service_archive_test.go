@@ -8,8 +8,8 @@ import (
 	workflow "github.com/force-gc/approval-workflow/pkg/workflow"
 )
 
-// TestArchive 演示流程结束后，运行时数据会从 ru 表迁移到 hi 表。
-func TestArchive(t *testing.T) {
+// runArchiveScenario 演示流程结束后，运行时数据会从 ru 表迁移到 hi 表。
+func runArchiveScenario(t *testing.T) {
 	ctx := context.Background()
 	suffix := uniqueSuffix(t)
 	org := newFakeOrg(suffix)
@@ -32,11 +32,11 @@ func TestArchive(t *testing.T) {
 	)
 
 	instance, err := svc.StartInstance(ctx, workflow.StartInstanceInput{
-		DefCode:     defCode,
-		BusinessKey: "archive-" + suffix,
-		Title:       "归档验证-" + suffix,
-		StarterID:   starter.ID,
-		StarterName: starter.Name,
+		DeploymentCode: defCode,
+		BusinessKey:    "archive-" + suffix,
+		Name:           "归档验证-" + suffix,
+		StarterID:      starter.ID,
+		StarterName:    starter.Name,
 	})
 	if err != nil {
 		t.Fatalf("start archive instance: %v", err)
@@ -69,4 +69,9 @@ func TestArchive(t *testing.T) {
 	mustCount(t, db, "wf_hi_instance_node", 3)
 	mustCount(t, db, "wf_hi_task", 1)
 	mustCount(t, db, "wf_hi_transition", 4)
+}
+
+// TestArchive 单独执行归档场景。
+func TestArchive(t *testing.T) {
+	runArchiveScenario(t)
 }

@@ -8,8 +8,8 @@ import (
 	workflow "github.com/force-gc/approval-workflow/pkg/workflow"
 )
 
-// TestParallel 演示并行审批：安全和运维都完成后，流程才会结束。
-func TestParallel(t *testing.T) {
+// runParallelGatewayScenario 演示并行审批：安全和运维都完成后，流程才会结束。
+func runParallelGatewayScenario(t *testing.T) {
 	ctx := context.Background()
 	suffix := uniqueSuffix(t)
 	org := newFakeOrg(suffix)
@@ -40,10 +40,10 @@ func TestParallel(t *testing.T) {
 	)
 
 	instance, err := svc.StartInstance(ctx, workflow.StartInstanceInput{
-		DefCode:     defCode,
-		BusinessKey: "resource-" + suffix,
-		Title:       "生产环境资源开通-" + suffix,
-		StarterID:   starter.ID,
+		DeploymentCode: defCode,
+		BusinessKey:    "resource-" + suffix,
+		Name:           "生产环境资源开通-" + suffix,
+		StarterID:      starter.ID,
 		Variables: map[string]any{
 			"resource_type": "prod-env",
 		},
@@ -78,4 +78,9 @@ func TestParallel(t *testing.T) {
 	if finalDetail.Instance.Status != constants.InstanceStatusCompleted {
 		t.Fatalf("expected completed instance, got %s", finalDetail.Instance.Status)
 	}
+}
+
+// TestParallel 单独执行并行网关场景。
+func TestParallel(t *testing.T) {
+	runParallelGatewayScenario(t)
 }

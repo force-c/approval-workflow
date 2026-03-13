@@ -36,8 +36,6 @@ const (
 	AssigneeTypeUserID = "user_id"
 	// AssigneeTypeRoleID 表示按角色 ID 指派处理人。
 	AssigneeTypeRoleID = "role_id"
-	// AssigneeTypeRoleName 表示按角色名称指派处理人。
-	AssigneeTypeRoleName = "role_name"
 	// AssigneeTypeVariable 表示从流程变量中解析处理人。
 	AssigneeTypeVariable = "var"
 	// AssignmentModeSnapshot 表示进入节点时解析出实际审批人快照。

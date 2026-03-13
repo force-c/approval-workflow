@@ -10,12 +10,12 @@ import (
 )
 
 // CreateDef 创建流程定义主记录。
-func (e *Engine) CreateDef(ctx context.Context, in model.CreateDefInput) (model.Def, error) {
+func (e *Engine) CreateDef(ctx context.Context, in model.CreateDefInput) (model.Deployment, error) {
 	if in.Code == "" || in.Name == "" || in.CreatedBy == "" {
-		return model.Def{}, model.ErrInvalidArgument
+		return model.Deployment{}, model.ErrInvalidArgument
 	}
 
-	out, err := e.repos.Defs.Create(ctx, e.db, model.Def{
+	out, err := e.repos.Defs.Create(ctx, e.db, model.Deployment{
 		Code:      in.Code,
 		Name:      in.Name,
 		Category:  in.Category,
@@ -25,7 +25,7 @@ func (e *Engine) CreateDef(ctx context.Context, in model.CreateDefInput) (model.
 		UpdatedBy: in.CreatedBy,
 	})
 	if err != nil {
-		return model.Def{}, err
+		return model.Deployment{}, err
 	}
 	if e.logger != nil {
 		e.logger.Infow(ctx, "workflow.def.created", "code", out.Code, "id", out.ID)
@@ -34,38 +34,38 @@ func (e *Engine) CreateDef(ctx context.Context, in model.CreateDefInput) (model.
 }
 
 // PublishDef 发布新的流程版本。
-func (e *Engine) PublishDef(ctx context.Context, in model.PublishDefInput) (model.DefVersion, error) {
-	if in.DefCode == "" || len(in.Nodes) == 0 {
-		return model.DefVersion{}, model.ErrInvalidArgument
+func (e *Engine) PublishDef(ctx context.Context, in model.PublishDefInput) (model.ProcDef, error) {
+	if in.DeploymentCode == "" || len(in.Nodes) == 0 {
+		return model.ProcDef{}, model.ErrInvalidArgument
 	}
 
-	var out model.DefVersion
+	var out model.ProcDef
 	err := e.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
-		def, err := e.repos.Defs.GetByCode(ctx, tx, in.DefCode)
+		deployment, err := e.repos.Defs.GetByCode(ctx, tx, in.DeploymentCode)
 		if err != nil {
 			return err
 		}
 
-		versionNo, err := e.repos.DefVersions.GetMaxVersionNo(ctx, tx, def.ID)
+		maxRev, err := e.repos.DefVersions.GetMaxRev(ctx, tx, deployment.ID)
 		if err != nil {
 			return err
 		}
 
 		// 先停用旧版本，避免把刚创建的新版本一起更新掉。
-		if err := e.repos.DefVersions.DeactivateByDefID(ctx, tx, def.ID); err != nil {
+		if err := e.repos.DefVersions.DeactivateByDeploymentID(ctx, tx, deployment.ID); err != nil {
 			return err
 		}
 
 		now := time.Now()
-		version, err := e.repos.DefVersions.Create(ctx, tx, model.DefVersion{
-			DefID:       def.ID,
-			VersionNo:   versionNo + 1,
-			Status:      constants.DefStatusActive,
-			SchemaJSON:  model.JSONMap(in.SchemaJSON),
-			PublishedBy: in.PublishedBy,
-			PublishedAt: &now,
-			CreatedBy:   in.PublishedBy,
-			UpdatedBy:   in.PublishedBy,
+		procDef, err := e.repos.DefVersions.Create(ctx, tx, model.ProcDef{
+			DeploymentID: deployment.ID,
+			Rev:          maxRev + 1,
+			Status:       constants.DefStatusActive,
+			SchemaJSON:   model.JSONMap(in.SchemaJSON),
+			PublishedBy:  in.PublishedBy,
+			PublishedAt:  &now,
+			CreatedBy:    in.PublishedBy,
+			UpdatedBy:    in.PublishedBy,
 		})
 		if err != nil {
 			return err
@@ -73,13 +73,15 @@ func (e *Engine) PublishDef(ctx context.Context, in model.PublishDefInput) (mode
 
 		nodes := make([]model.Node, 0, len(in.Nodes))
 		for _, node := range in.Nodes {
-			node.DefVersionID = version.ID
+			node.DeploymentID = deployment.ID
+			node.ProcDefID = procDef.ID
 			nodes = append(nodes, node)
 		}
 
 		edges := make([]model.Edge, 0, len(in.Edges))
 		for _, edge := range in.Edges {
-			edge.DefVersionID = version.ID
+			edge.DeploymentID = deployment.ID
+			edge.ProcDefID = procDef.ID
 			edges = append(edges, edge)
 		}
 
@@ -90,23 +92,69 @@ func (e *Engine) PublishDef(ctx context.Context, in model.PublishDefInput) (mode
 		if err := e.repos.Edges.BatchCreate(ctx, tx, edges); err != nil {
 			return err
 		}
-		if err := e.repos.Defs.UpdateCurrentVersion(ctx, tx, def.ID, version.ID, version.VersionNo, in.PublishedBy); err != nil {
+		procDef.SchemaJSON = buildProcDefSchema(nodes, edges, in.SchemaJSON)
+		if err := tx.WithContext(ctx).
+			Model(&model.ProcDef{}).
+			Where("id = ?", procDef.ID).
+			Update("schema_json", procDef.SchemaJSON).Error; err != nil {
+			return err
+		}
+		if err := e.repos.Defs.UpdateCurrentProcDef(ctx, tx, deployment.ID, procDef.ID, in.PublishedBy); err != nil {
 			return err
 		}
 
-		version.DefCode = def.Code
-		version.DefName = def.Name
-		version.Nodes = nodes
-		version.Edges = edges
-		out = version
+		procDef.DeploymentCode = deployment.Code
+		procDef.DeploymentName = deployment.Name
+		procDef.Nodes = nodes
+		procDef.Edges = edges
+		out = procDef
 		return nil
 	})
 	if err != nil {
-		return model.DefVersion{}, err
+		return model.ProcDef{}, err
 	}
 
 	if e.logger != nil {
-		e.logger.Infow(ctx, "workflow.def.published", "code", out.DefCode, "version", out.VersionNo)
+		e.logger.Infow(ctx, "workflow.def.published", "code", out.DeploymentCode, "rev", out.Rev)
 	}
 	return out, nil
+}
+
+// buildProcDefSchema 组装流程定义快照，便于直接查看某一版完整结构。
+func buildProcDefSchema(nodes []model.Node, edges []model.Edge, meta map[string]any) model.JSONMap {
+	nodeItems := make([]map[string]any, 0, len(nodes))
+	for _, node := range nodes {
+		nodeItems = append(nodeItems, map[string]any{
+			"node_code":         node.NodeCode,
+			"node_name":         node.NodeName,
+			"node_type":         node.NodeType,
+			"gateway_mode":      node.GatewayMode,
+			"assignee_type":     node.AssigneeType,
+			"assignee_value":    node.AssigneeValue,
+			"allow_free_reject": node.AllowFreeReject,
+			"node_config":       node.NodeConfig,
+			"sort_no":           node.SortNo,
+		})
+	}
+
+	edgeItems := make([]map[string]any, 0, len(edges))
+	for _, edge := range edges {
+		edgeItems = append(edgeItems, map[string]any{
+			"from_node_code": edge.FromNodeCode,
+			"to_node_code":   edge.ToNodeCode,
+			"edge_type":      edge.EdgeType,
+			"condition_expr": edge.ConditionExpr,
+			"priority":       edge.Priority,
+			"edge_name":      edge.EdgeName,
+		})
+	}
+
+	schema := model.JSONMap{
+		"nodes": nodeItems,
+		"edges": edgeItems,
+	}
+	if len(meta) > 0 {
+		schema["meta"] = meta
+	}
+	return schema
 }

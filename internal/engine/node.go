@@ -57,7 +57,7 @@ func (e *Engine) activateNode(ctx context.Context, tx *gorm.DB, instance model.R
 	now := time.Now()
 	instanceNode, err := e.repos.RuInstanceNodes.Create(ctx, tx, model.RuInstanceNode{
 		InstanceID:    instance.ID,
-		DefVersionID:  instance.DefVersionID,
+		ProcDefID:     instance.ProcDefID,
 		NodeCode:      node.NodeCode,
 		NodeName:      node.NodeName,
 		NodeType:      node.NodeType,

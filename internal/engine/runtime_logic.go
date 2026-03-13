@@ -10,7 +10,7 @@ import (
 
 // handleExclusiveGateway 计算排他网关条件，只命中第一条满足条件的出边。
 func (e *Engine) handleExclusiveGateway(ctx context.Context, tx *gorm.DB, instance model.RuInstance, instanceNode model.RuInstanceNode, node model.Node) error {
-	g, err := e.loadGraph(ctx, tx, instance.DefVersionID)
+	g, err := e.loadGraph(ctx, tx, instance.ProcDefID)
 	if err != nil {
 		return err
 	}
@@ -45,7 +45,7 @@ func (e *Engine) handleParallelSplit(ctx context.Context, tx *gorm.DB, instance 
 
 // handleParallelJoin 在所有上游分支都完成后再继续往下推进。
 func (e *Engine) handleParallelJoin(ctx context.Context, tx *gorm.DB, instance model.RuInstance, instanceNode model.RuInstanceNode, node model.Node) error {
-	g, err := e.loadGraph(ctx, tx, instance.DefVersionID)
+	g, err := e.loadGraph(ctx, tx, instance.ProcDefID)
 	if err != nil {
 		return err
 	}

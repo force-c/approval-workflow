@@ -14,8 +14,8 @@
 
 | 表名 | 说明 |
 | --- | --- |
-| `wf_re_def` | 流程定义主表 |
-| `wf_re_def_version` | 流程版本表 |
+| `wf_re_deployment` | 流程部署主表 |
+| `wf_re_proc_def` | 流程定义表 |
 | `wf_re_node` | 节点定义表 |
 | `wf_re_edge` | 连线定义表 |
 
@@ -63,17 +63,17 @@
 
 涉及表：
 
-- `wf_re_def`
-- `wf_re_def_version`
+- `wf_re_deployment`
+- `wf_re_proc_def`
 - `wf_re_node`
 - `wf_re_edge`
 
 数据变化：
 
-1. `wf_re_def_version` 新增一条版本记录
+1. `wf_re_proc_def` 新增一条定义记录，并把当前版本的节点、连线和可选 `meta` 信息写入 `schema_json`
 2. `wf_re_node` 写入该版本的全部节点
 3. `wf_re_edge` 写入该版本的全部连线
-4. `wf_re_def.current_version_id` 指向最新激活版本
+4. `wf_re_deployment.current_proc_def_id` 指向最新激活定义
 
 说明：
 
@@ -92,7 +92,7 @@
 数据变化：
 
 1. `wf_ru_instance` 新增一条 `running` 实例
-2. `wf_ru_instance.def_version_id` 固定绑定当前版本
+2. `wf_ru_instance.proc_def_id` 固定绑定当前定义
 3. `wf_ru_instance.variables` 写入实例级变量
 4. `wf_ru_instance.current_node_codes` 写入当前活跃节点
 5. `wf_ru_instance_node` 新增开始节点访问记录
@@ -206,7 +206,7 @@
 
 | 场景 | 主要表 |
 | --- | --- |
-| 发布流程版本 | `wf_re_def`、`wf_re_def_version`、`wf_re_node`、`wf_re_edge` |
+| 发布流程版本 | `wf_re_deployment`、`wf_re_proc_def`、`wf_re_node`、`wf_re_edge` |
 | 查看当前运行实例 | `wf_ru_instance` |
 | 查看当前节点状态 | `wf_ru_instance_node` |
 | 查看当前待办 | `wf_ru_task` |

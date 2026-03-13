@@ -8,8 +8,8 @@ import (
 	workflow "github.com/force-gc/approval-workflow/pkg/workflow"
 )
 
-// TestRejectResubmit 演示权限申请被老板驳回后，申请人修改并重新提交，流程直接回到老板审批。
-func TestRejectResubmit(t *testing.T) {
+// runRejectResubmitScenario 演示权限申请被老板驳回后，申请人修改并重新提交，流程直接回到老板审批。
+func runRejectResubmitScenario(t *testing.T) {
 	ctx := context.Background()
 	suffix := uniqueSuffix(t)
 	org := newFakeOrg(suffix)
@@ -40,11 +40,11 @@ func TestRejectResubmit(t *testing.T) {
 	)
 
 	instance, err := svc.StartInstance(ctx, workflow.StartInstanceInput{
-		DefCode:     defCode,
-		BusinessKey: "permission-" + suffix,
-		Title:       "生产权限申请-" + suffix,
-		StarterID:   applicant.ID,
-		StarterName: applicant.Name,
+		DeploymentCode: defCode,
+		BusinessKey:    "permission-" + suffix,
+		Name:           "生产权限申请-" + suffix,
+		StarterID:      applicant.ID,
+		StarterName:    applicant.Name,
 		Variables: map[string]any{
 			"applicant_id": applicant.ID,
 			"leader_id":    leader.ID,
@@ -145,4 +145,9 @@ func TestRejectResubmit(t *testing.T) {
 	if detail.Instance.Variables["resource"] != "prod-console-readonly" {
 		t.Fatalf("expected updated resource variable, got %v", detail.Instance.Variables["resource"])
 	}
+}
+
+// TestRejectResubmit 单独执行驳回重提场景。
+func TestRejectResubmit(t *testing.T) {
+	runRejectResubmitScenario(t)
 }

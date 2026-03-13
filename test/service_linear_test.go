@@ -8,8 +8,8 @@ import (
 	workflow "github.com/force-gc/approval-workflow/pkg/workflow"
 )
 
-// TestLinear 演示简单线性审批：主管审批后由财务确认，最后结束。
-func TestLinear(t *testing.T) {
+// runLinearScenario 演示简单线性审批：主管审批后由财务确认，最后结束。
+func runLinearScenario(t *testing.T) {
 	ctx := context.Background()
 	suffix := uniqueSuffix(t)
 	org := newFakeOrg(suffix)
@@ -35,11 +35,11 @@ func TestLinear(t *testing.T) {
 	)
 
 	instance, err := svc.StartInstance(ctx, workflow.StartInstanceInput{
-		DefCode:     defCode,
-		BusinessKey: "leave-" + suffix,
-		Title:       "张三请假单-" + suffix,
-		StarterID:   applicant.ID,
-		StarterName: applicant.Name,
+		DeploymentCode: defCode,
+		BusinessKey:    "leave-" + suffix,
+		Name:           "张三请假单-" + suffix,
+		StarterID:      applicant.ID,
+		StarterName:    applicant.Name,
 		Variables: map[string]any{
 			"leader_id": leader.ID,
 			"days":      2,
@@ -79,4 +79,9 @@ func TestLinear(t *testing.T) {
 	if len(detail.Instance.CurrentNodeCodes) != 0 {
 		t.Fatalf("expected no current nodes, got %v", detail.Instance.CurrentNodeCodes)
 	}
+}
+
+// TestLinear 单独执行线性审批场景。
+func TestLinear(t *testing.T) {
+	runLinearScenario(t)
 }

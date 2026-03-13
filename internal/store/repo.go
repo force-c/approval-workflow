@@ -10,16 +10,16 @@ import (
 )
 
 type DefRepository interface {
-	Create(ctx context.Context, tx *gorm.DB, in model.Def) (model.Def, error)
-	GetByCode(ctx context.Context, tx *gorm.DB, code string) (model.Def, error)
-	UpdateCurrentVersion(ctx context.Context, tx *gorm.DB, defID int64, versionID int64, versionNo int, updatedBy string) error
+	Create(ctx context.Context, tx *gorm.DB, in model.Deployment) (model.Deployment, error)
+	GetByCode(ctx context.Context, tx *gorm.DB, code string) (model.Deployment, error)
+	UpdateCurrentProcDef(ctx context.Context, tx *gorm.DB, deploymentID int64, procDefID int64, updatedBy string) error
 }
 
 type DefVersionRepository interface {
-	Create(ctx context.Context, tx *gorm.DB, in model.DefVersion) (model.DefVersion, error)
-	GetCurrentByDefID(ctx context.Context, tx *gorm.DB, defID int64) (model.DefVersion, error)
-	GetMaxVersionNo(ctx context.Context, tx *gorm.DB, defID int64) (int, error)
-	DeactivateByDefID(ctx context.Context, tx *gorm.DB, defID int64) error
+	Create(ctx context.Context, tx *gorm.DB, in model.ProcDef) (model.ProcDef, error)
+	GetCurrentByDeploymentID(ctx context.Context, tx *gorm.DB, deploymentID int64) (model.ProcDef, error)
+	GetMaxRev(ctx context.Context, tx *gorm.DB, deploymentID int64) (int, error)
+	DeactivateByDeploymentID(ctx context.Context, tx *gorm.DB, deploymentID int64) error
 }
 
 type NodeRepository interface {
@@ -130,76 +130,75 @@ type hiTaskRepo struct{}
 type ruTransitionRepo struct{}
 type hiTransitionRepo struct{}
 
-func (defRepo) Create(ctx context.Context, tx *gorm.DB, in model.Def) (model.Def, error) {
+func (defRepo) Create(ctx context.Context, tx *gorm.DB, in model.Deployment) (model.Deployment, error) {
 	if err := tx.WithContext(ctx).Create(&in).Error; err != nil {
-		return model.Def{}, err
+		return model.Deployment{}, err
 	}
 	return in, nil
 }
 
-func (defRepo) GetByCode(ctx context.Context, tx *gorm.DB, code string) (model.Def, error) {
-	var out model.Def
+func (defRepo) GetByCode(ctx context.Context, tx *gorm.DB, code string) (model.Deployment, error) {
+	var out model.Deployment
 	if err := tx.WithContext(ctx).Where("code = ?", code).First(&out).Error; err != nil {
 		if errors.Is(err, gorm.ErrRecordNotFound) {
-			return model.Def{}, model.ErrDefNotFound
+			return model.Deployment{}, model.ErrDefNotFound
 		}
-		return model.Def{}, err
+		return model.Deployment{}, err
 	}
 	return out, nil
 }
 
-func (defRepo) UpdateCurrentVersion(ctx context.Context, tx *gorm.DB, defID int64, versionID int64, versionNo int, updatedBy string) error {
+func (defRepo) UpdateCurrentProcDef(ctx context.Context, tx *gorm.DB, deploymentID int64, procDefID int64, updatedBy string) error {
 	return tx.WithContext(ctx).
-		Model(&model.Def{}).
-		Where("id = ?", defID).
+		Model(&model.Deployment{}).
+		Where("id = ?", deploymentID).
 		Updates(map[string]any{
-			"status":             constants.DefStatusActive,
-			"current_version":    versionNo,
-			"current_version_id": versionID,
-			"updated_by":         updatedBy,
+			"status":               constants.DefStatusActive,
+			"current_proc_def_id":  procDefID,
+			"updated_by":           updatedBy,
 		}).Error
 }
 
-func (defVersionRepo) Create(ctx context.Context, tx *gorm.DB, in model.DefVersion) (model.DefVersion, error) {
+func (defVersionRepo) Create(ctx context.Context, tx *gorm.DB, in model.ProcDef) (model.ProcDef, error) {
 	if err := tx.WithContext(ctx).Create(&in).Error; err != nil {
-		return model.DefVersion{}, err
+		return model.ProcDef{}, err
 	}
 	return in, nil
 }
 
-func (defVersionRepo) GetCurrentByDefID(ctx context.Context, tx *gorm.DB, defID int64) (model.DefVersion, error) {
-	var out model.DefVersion
+func (defVersionRepo) GetCurrentByDeploymentID(ctx context.Context, tx *gorm.DB, deploymentID int64) (model.ProcDef, error) {
+	var out model.ProcDef
 	if err := tx.WithContext(ctx).
-		Where("def_id = ? AND status = ?", defID, constants.DefStatusActive).
-		Order("version_no DESC").
+		Where("deployment_id = ? AND status = ?", deploymentID, constants.DefStatusActive).
+		Order("rev DESC").
 		First(&out).Error; err != nil {
 		if errors.Is(err, gorm.ErrRecordNotFound) {
-			return model.DefVersion{}, model.ErrDefNoVersion
+			return model.ProcDef{}, model.ErrDefNoVersion
 		}
-		return model.DefVersion{}, err
+		return model.ProcDef{}, err
 	}
 	return out, nil
 }
 
-func (defVersionRepo) GetMaxVersionNo(ctx context.Context, tx *gorm.DB, defID int64) (int, error) {
+func (defVersionRepo) GetMaxRev(ctx context.Context, tx *gorm.DB, deploymentID int64) (int, error) {
 	type row struct {
-		VersionNo int
+		Rev int
 	}
 	var out row
 	if err := tx.WithContext(ctx).
-		Model(&model.DefVersion{}).
-		Select("COALESCE(MAX(version_no), 0) AS version_no").
-		Where("def_id = ?", defID).
+		Model(&model.ProcDef{}).
+		Select("COALESCE(MAX(rev), 0) AS rev").
+		Where("deployment_id = ?", deploymentID).
 		Scan(&out).Error; err != nil {
 		return 0, err
 	}
-	return out.VersionNo, nil
+	return out.Rev, nil
 }
 
-func (defVersionRepo) DeactivateByDefID(ctx context.Context, tx *gorm.DB, defID int64) error {
+func (defVersionRepo) DeactivateByDeploymentID(ctx context.Context, tx *gorm.DB, deploymentID int64) error {
 	return tx.WithContext(ctx).
-		Model(&model.DefVersion{}).
-		Where("def_id = ? AND status = ?", defID, constants.DefStatusActive).
+		Model(&model.ProcDef{}).
+		Where("deployment_id = ? AND status = ?", deploymentID, constants.DefStatusActive).
 		Update("status", constants.DefStatusInactive).Error
 }
 
@@ -209,7 +208,7 @@ func (nodeRepo) BatchCreate(ctx context.Context, tx *gorm.DB, nodes []model.Node
 
 func (nodeRepo) ListByVersionID(ctx context.Context, tx *gorm.DB, versionID int64) ([]model.Node, error) {
 	var out []model.Node
-	err := tx.WithContext(ctx).Where("def_version_id = ?", versionID).Order("sort_no ASC, id ASC").Find(&out).Error
+	err := tx.WithContext(ctx).Where("proc_def_id = ?", versionID).Order("sort_no ASC, id ASC").Find(&out).Error
 	return out, err
 }
 
@@ -219,7 +218,7 @@ func (edgeRepo) BatchCreate(ctx context.Context, tx *gorm.DB, edges []model.Edge
 
 func (edgeRepo) ListByVersionID(ctx context.Context, tx *gorm.DB, versionID int64) ([]model.Edge, error) {
 	var out []model.Edge
-	err := tx.WithContext(ctx).Where("def_version_id = ?", versionID).Order("priority ASC, id ASC").Find(&out).Error
+	err := tx.WithContext(ctx).Where("proc_def_id = ?", versionID).Order("priority ASC, id ASC").Find(&out).Error
 	return out, err
 }
 
@@ -368,6 +367,7 @@ func (ruTaskRepo) Claim(ctx context.Context, tx *gorm.DB, taskID int64, operator
 			"assignee_id":   operatorID,
 			"assignee_name": operatorName,
 			"claimed_at":    claimedAt,
+			"rev":           gorm.Expr("rev + 1"),
 		})
 	if result.Error != nil {
 		return false, result.Error
@@ -385,6 +385,7 @@ func (ruTaskRepo) Complete(ctx context.Context, tx *gorm.DB, taskID int64, opera
 			"comment":     comment,
 			"is_active":   false,
 			"finished_at": finishedAt,
+			"rev":         gorm.Expr("rev + 1"),
 		})
 	if result.Error != nil {
 		return false, result.Error

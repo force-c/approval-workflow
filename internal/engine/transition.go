@@ -10,7 +10,7 @@ import (
 
 // forwardByEdges 按当前节点的出边推进到下游节点。
 func (e *Engine) forwardByEdges(ctx context.Context, tx *gorm.DB, instance model.RuInstance, currentNode model.RuInstanceNode, fromNodeCode string, routeNodeCode string) error {
-	g, err := e.loadGraph(ctx, tx, instance.DefVersionID)
+	g, err := e.loadGraph(ctx, tx, instance.ProcDefID)
 	if err != nil {
 		return err
 	}

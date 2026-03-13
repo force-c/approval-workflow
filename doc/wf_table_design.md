@@ -6,7 +6,7 @@
 - `re` 表示流程模型定义数据
 - `ru` 表示实时运行数据
 - `hi` 表示永久历史数据
-- 流程实例发起时固定绑定一个 `def_version_id`
+- 流程实例发起时固定绑定一个 `proc_def_id`
 - 流程结束时，将该实例相关的运行时数据从 `wf_ru_*` 迁移到 `wf_hi_*`
 
 ## 表分层
@@ -15,8 +15,8 @@
 
 | 表名 | 用途 |
 | --- | --- |
-| `wf_re_def` | 流程定义主表，保存流程身份和当前生效版本指针 |
-| `wf_re_def_version` | 流程版本表，保存不可变版本 |
+| `wf_re_deployment` | 流程部署主表，保存流程身份和当前生效定义指针 |
+| `wf_re_proc_def` | 流程定义表，保存不可变定义 |
 | `wf_re_node` | 某个版本下的节点定义 |
 | `wf_re_edge` | 某个版本下的连线定义 |
 
@@ -40,7 +40,7 @@
 
 ## 定义模型表
 
-### `wf_re_def`
+### `wf_re_deployment`
 
 | 属性 | 类型 | 说明 |
 | --- | --- | --- |
@@ -49,23 +49,22 @@
 | `name` | `varchar(128)` | 流程名称 |
 | `category` | `varchar(64)` | 流程分类 |
 | `status` | `varchar(16)` | 定义状态：`draft` / `active` / `disabled` |
-| `current_version` | `int` | 当前生效版本号 |
-| `current_version_id` | `bigint` | 当前生效版本 ID，关联 `wf_re_def_version.id` |
+| `current_proc_def_id` | `bigint` | 当前生效定义 ID，关联 `wf_re_proc_def.id` |
 | `remark` | `text` | 备注 |
 | `created_by` | `varchar(64)` | 创建人 |
 | `created_at` | `timestamptz` | 创建时间 |
 | `updated_by` | `varchar(64)` | 更新人 |
 | `updated_at` | `timestamptz` | 更新时间 |
 
-### `wf_re_def_version`
+### `wf_re_proc_def`
 
 | 属性 | 类型 | 说明 |
 | --- | --- | --- |
 | `id` | `bigserial` | 主键 |
-| `def_id` | `bigint` | 关联 `wf_re_def.id` |
-| `version_no` | `int` | 版本号，按定义递增 |
+| `deployment_id` | `bigint` | 关联 `wf_re_deployment.id` |
+| `rev` | `int` | 定义版本号，按部署递增 |
 | `status` | `varchar(16)` | 版本状态：`active` / `inactive` |
-| `schema_json` | `jsonb` | 可选定义快照 |
+| `schema_json` | `jsonb` | 流程定义版本快照，包含节点集合、连线集合和可选 `meta` 信息 |
 | `published_by` | `varchar(64)` | 发布人 |
 | `published_at` | `timestamptz` | 发布时间 |
 | `created_by` | `varchar(64)` | 创建人 |
@@ -78,12 +77,13 @@
 | 属性 | 类型 | 说明 |
 | --- | --- | --- |
 | `id` | `bigserial` | 主键 |
-| `def_version_id` | `bigint` | 关联 `wf_re_def_version.id` |
+| `deployment_id` | `bigint` | 关联 `wf_re_deployment.id` |
+| `proc_def_id` | `bigint` | 关联 `wf_re_proc_def.id` |
 | `node_code` | `varchar(64)` | 节点编码，同版本内唯一 |
 | `node_name` | `varchar(128)` | 节点名称 |
 | `node_type` | `varchar(24)` | `start` / `user_task` / `exclusive_gateway` / `parallel_gateway` / `end` |
 | `gateway_mode` | `varchar(16)` | `none` / `split` / `join` |
-| `assignee_type` | `varchar(24)` | `none` / `user_id` / `role_id` / `role_name` / `var` |
+| `assignee_type` | `varchar(24)` | `none` / `user_id` / `role_id` / `var` |
 | `assignee_value` | `text` | 审批人配置值 |
 | `allow_free_reject` | `boolean` | 是否允许自由驳回 |
 | `node_config` | `jsonb` | 扩展配置，例如 `assignment_mode` |
@@ -102,7 +102,8 @@
 | 属性 | 类型 | 说明 |
 | --- | --- | --- |
 | `id` | `bigserial` | 主键 |
-| `def_version_id` | `bigint` | 关联 `wf_re_def_version.id` |
+| `deployment_id` | `bigint` | 关联 `wf_re_deployment.id` |
+| `proc_def_id` | `bigint` | 关联 `wf_re_proc_def.id` |
 | `from_node_code` | `varchar(64)` | 来源节点编码 |
 | `to_node_code` | `varchar(64)` | 目标节点编码 |
 | `edge_type` | `varchar(16)` | `normal` / `condition` |
@@ -118,13 +119,13 @@
 | 属性 | 类型 | 说明 |
 | --- | --- | --- |
 | `id` | `bigserial` | 主键 |
-| `def_id` | `bigint` | 关联 `wf_re_def.id` |
-| `def_version_id` | `bigint` | 关联 `wf_re_def_version.id` |
-| `def_code` | `varchar(64)` | 冗余定义编码 |
-| `def_name` | `varchar(128)` | 冗余定义名称 |
-| `version_no` | `int` | 冗余版本号 |
+| `deployment_id` | `bigint` | 关联 `wf_re_deployment.id` |
+| `proc_def_id` | `bigint` | 关联 `wf_re_proc_def.id` |
+| `proc_def_code` | `varchar(64)` | 冗余定义编码 |
+| `proc_def_name` | `varchar(128)` | 冗余定义名称 |
+| `proc_def_rev` | `int` | 冗余定义版本号 |
 | `business_key` | `varchar(128)` | 业务主键 |
-| `title` | `varchar(256)` | 实例标题 |
+| `name` | `varchar(256)` | 实例名称 |
 | `starter_id` | `varchar(64)` | 发起人 ID |
 | `starter_name` | `varchar(128)` | 发起人名称 |
 | `status` | `varchar(24)` | 实例状态，运行中固定为 `running` |
@@ -141,7 +142,7 @@
 | --- | --- | --- |
 | `id` | `bigserial` | 主键 |
 | `instance_id` | `bigint` | 关联 `wf_ru_instance.id` |
-| `def_version_id` | `bigint` | 关联 `wf_re_def_version.id` |
+| `proc_def_id` | `bigint` | 关联 `wf_re_proc_def.id` |
 | `node_code` | `varchar(64)` | 节点编码 |
 | `node_name` | `varchar(128)` | 节点名称 |
 | `node_type` | `varchar(24)` | 节点类型 |
@@ -168,7 +169,7 @@
 | `id` | `bigserial` | 主键 |
 | `instance_id` | `bigint` | 关联 `wf_ru_instance.id` |
 | `instance_node_id` | `bigint` | 关联 `wf_ru_instance_node.id` |
-| `def_version_id` | `bigint` | 关联 `wf_re_def_version.id` |
+| `proc_def_id` | `bigint` | 关联 `wf_re_proc_def.id` |
 | `node_code` | `varchar(64)` | 节点编码 |
 | `node_name` | `varchar(128)` | 节点名称 |
 | `task_name` | `varchar(128)` | 任务名称 |
@@ -182,6 +183,8 @@
 | `from_node_code` | `varchar(64)` | 生成任务时的来源节点 |
 | `batch_no` | `varchar(64)` | 任务批次号 |
 | `is_active` | `boolean` | 是否当前有效待办 |
+| `rev` | `bigint` | 任务修订号，用于乐观锁控制 |
+| `claimed_at` | `timestamptz` | 共享待办认领时间 |
 | `finished_at` | `timestamptz` | 完成时间 |
 | `created_at` | `timestamptz` | 创建时间 |
 | `updated_at` | `timestamptz` | 更新时间 |
@@ -193,6 +196,7 @@
 - 流程结束后，统一迁移到 `wf_hi_task`
 - `snapshot` 模式下 `assignee_id` 必填，`candidate_roles` 为空
 - `dynamic` 模式下 `candidate_roles` 必填，`assignee_id` 可为空
+- 共享待办认领后，`assignee_id` 写入认领人，`claimed_at` 记录认领时间
 
 ### `wf_ru_transition`
 
@@ -246,10 +250,10 @@
 
 ## 索引建议
 
-- `wf_re_def.code` 唯一
-- `wf_re_def_version(def_id, version_no)` 唯一
-- `wf_re_node(def_version_id, node_code)` 唯一
-- `wf_re_edge(def_version_id, from_node_code)` 建索引
+- `wf_re_deployment.code` 唯一
+- `wf_re_proc_def(deployment_id, rev)` 唯一
+- `wf_re_node(proc_def_id, node_code)` 唯一
+- `wf_re_edge(proc_def_id, from_node_code)` 建索引
 - `wf_ru_instance(starter_id, status)` 建索引
 - `wf_ru_task(assignment_mode, assignee_id, task_status, is_active)` 建索引
 - `wf_ru_transition(instance_id, created_at)` 建索引

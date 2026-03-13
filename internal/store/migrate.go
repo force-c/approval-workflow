@@ -8,8 +8,8 @@ import (
 // AutoMigrate 自动创建或更新工作流表结构。
 func AutoMigrate(db *gorm.DB) error {
 	return db.AutoMigrate(
-		&model.Def{},
-		&model.DefVersion{},
+		&model.Deployment{},
+		&model.ProcDef{},
 		&model.Node{},
 		&model.Edge{},
 		&model.RuInstance{},

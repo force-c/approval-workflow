@@ -59,7 +59,7 @@ func (r testResolver) Resolve(_ context.Context, assigneeType string, assigneeVa
 	switch assigneeType {
 	case constants.AssigneeTypeUserID:
 		return []workflow.Assignee{{ID: assigneeValue, Name: assigneeValue}}, nil
-	case constants.AssigneeTypeRoleID, constants.AssigneeTypeRoleName:
+	case constants.AssigneeTypeRoleID:
 		memberIDs := r.org.RoleMembers[assigneeValue]
 		out := make([]workflow.Assignee, 0, len(memberIDs))
 		for _, memberID := range memberIDs {
@@ -114,8 +114,8 @@ func newTestEnv(t *testing.T, org *fakeOrg) (workflow.Service, *gorm.DB) {
 		DROP TABLE IF EXISTS wf_ru_instance CASCADE;
 		DROP TABLE IF EXISTS wf_re_edge CASCADE;
 		DROP TABLE IF EXISTS wf_re_node CASCADE;
-		DROP TABLE IF EXISTS wf_re_def_version CASCADE;
-		DROP TABLE IF EXISTS wf_re_def CASCADE;
+		DROP TABLE IF EXISTS wf_re_proc_def CASCADE;
+		DROP TABLE IF EXISTS wf_re_deployment CASCADE;
 	`).Error; err != nil {
 		t.Fatalf("reset workflow tables: %v", err)
 	}
@@ -154,10 +154,10 @@ func publishTestDef(t *testing.T, ctx context.Context, svc workflow.Service, cod
 	}
 
 	if _, err := svc.PublishDef(ctx, workflow.PublishDefInput{
-		DefCode:     code,
-		Nodes:       nodes,
-		Edges:       edges,
-		PublishedBy: "tester",
+		DeploymentCode: code,
+		Nodes:          nodes,
+		Edges:          edges,
+		PublishedBy:    "tester",
 	}); err != nil {
 		t.Fatalf("publish def: %v", err)
 	}

@@ -16,8 +16,8 @@
 
 ### 定义模型
 
-- `wf_re_def`：一个逻辑流程
-- `wf_re_def_version`：某个不可变版本
+- `wf_re_deployment`：一个逻辑流程部署
+- `wf_re_proc_def`：某个不可变流程定义，`schema_json` 中保留该版本完整快照
 - `wf_re_node`：版本下节点定义
 - `wf_re_edge`：版本下连线定义
 
@@ -70,8 +70,8 @@
 
 ### 发起流程
 
-1. 根据流程编码读取 `wf_re_def`
-2. 找到当前激活版本 `wf_re_def_version`
+1. 根据流程编码读取 `wf_re_deployment`
+2. 找到当前激活定义 `wf_re_proc_def`
 3. 加载该版本的 `wf_re_node` 和 `wf_re_edge`
 4. 创建 `wf_ru_instance`
 5. 激活开始节点，写入 `wf_ru_instance_node`
@@ -128,12 +128,12 @@
 #### 与 `assignee_type` 的关系
 
 - `user_id` / `var` 更适合 `snapshot`
-- `role_id` / `role_name` 可同时支持 `snapshot` 和 `dynamic`
+- `role_id` 可同时支持 `snapshot` 和 `dynamic`
 
 解释：
 
-- `snapshot` 下，`role_id` / `role_name` 会先解析成具体用户再生成任务
-- `dynamic` 下，`role_id` / `role_name` 直接落为候选角色标识
+- `snapshot` 下，`role_id` 会先解析成具体用户再生成任务
+- `dynamic` 下，`role_id` 直接落为候选角色标识
 
 ### 普通驳回
 

@@ -11,21 +11,21 @@ import (
 
 // StartInstance 发起流程实例并推进到第一个可处理节点。
 func (e *Engine) StartInstance(ctx context.Context, in model.StartInstanceInput) (model.Instance, error) {
-	if in.DefCode == "" || in.StarterID == "" {
+	if in.DeploymentCode == "" || in.StarterID == "" {
 		return model.Instance{}, model.ErrInvalidArgument
 	}
 
 	var out model.RuInstance
 	err := e.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
-		def, err := e.repos.Defs.GetByCode(ctx, tx, in.DefCode)
+		deployment, err := e.repos.Defs.GetByCode(ctx, tx, in.DeploymentCode)
 		if err != nil {
 			return err
 		}
-		version, err := e.repos.DefVersions.GetCurrentByDefID(ctx, tx, def.ID)
+		procDef, err := e.repos.DefVersions.GetCurrentByDeploymentID(ctx, tx, deployment.ID)
 		if err != nil {
 			return err
 		}
-		g, err := e.loadGraph(ctx, tx, version.ID)
+		g, err := e.loadGraph(ctx, tx, procDef.ID)
 		if err != nil {
 			return err
 		}
@@ -35,13 +35,13 @@ func (e *Engine) StartInstance(ctx context.Context, in model.StartInstanceInput)
 		}
 
 		instance, err := e.repos.RuInstances.Create(ctx, tx, model.RuInstance{
-			DefID:            def.ID,
-			DefVersionID:     version.ID,
-			DefCode:          def.Code,
-			DefName:          def.Name,
-			VersionNo:        version.VersionNo,
+			DeploymentID:     deployment.ID,
+			ProcDefID:        procDef.ID,
+			ProcDefCode:      deployment.Code,
+			ProcDefName:      deployment.Name,
+			ProcDefRev:       procDef.Rev,
 			BusinessKey:      in.BusinessKey,
-			Title:            in.Title,
+			Name:             in.Name,
 			StarterID:        in.StarterID,
 			StarterName:      in.StarterName,
 			Status:           constants.InstanceStatusRunning,
@@ -66,7 +66,7 @@ func (e *Engine) StartInstance(ctx context.Context, in model.StartInstanceInput)
 	}
 
 	if e.logger != nil {
-		e.logger.Infow(ctx, "workflow.instance.started", "instance_id", out.ID, "def_code", out.DefCode)
+		e.logger.Infow(ctx, "workflow.instance.started", "instance_id", out.ID, "proc_def_code", out.ProcDefCode)
 	}
 	return toInstance(out), nil
 }
@@ -157,13 +157,13 @@ func (e *Engine) archiveInstance(ctx context.Context, tx *gorm.DB, instanceID in
 	now := time.Now()
 	if _, err := e.repos.HiInstances.Create(ctx, tx, model.HiInstance{
 		ID:               instance.ID,
-		DefID:            instance.DefID,
-		DefVersionID:     instance.DefVersionID,
-		DefCode:          instance.DefCode,
-		DefName:          instance.DefName,
-		VersionNo:        instance.VersionNo,
+		DeploymentID:     instance.DeploymentID,
+		ProcDefID:        instance.ProcDefID,
+		ProcDefCode:      instance.ProcDefCode,
+		ProcDefName:      instance.ProcDefName,
+		ProcDefRev:       instance.ProcDefRev,
 		BusinessKey:      instance.BusinessKey,
-		Title:            instance.Title,
+		Name:             instance.Name,
 		StarterID:        instance.StarterID,
 		StarterName:      instance.StarterName,
 		Status:           instance.Status,
@@ -204,7 +204,7 @@ func toHiInstanceNodes(items []model.RuInstanceNode, archivedAt *time.Time) []mo
 		out = append(out, model.HiInstanceNode{
 			ID:            item.ID,
 			InstanceID:    item.InstanceID,
-			DefVersionID:  item.DefVersionID,
+			ProcDefID:     item.ProcDefID,
 			NodeCode:      item.NodeCode,
 			NodeName:      item.NodeName,
 			NodeType:      item.NodeType,
@@ -230,7 +230,7 @@ func toHiTasks(items []model.RuTask, archivedAt *time.Time) []model.HiTask {
 			ID:             item.ID,
 			InstanceID:     item.InstanceID,
 			InstanceNodeID: item.InstanceNodeID,
-			DefVersionID:   item.DefVersionID,
+			ProcDefID:      item.ProcDefID,
 			NodeCode:       item.NodeCode,
 			NodeName:       item.NodeName,
 			TaskName:       item.TaskName,
@@ -245,6 +245,7 @@ func toHiTasks(items []model.RuTask, archivedAt *time.Time) []model.HiTask {
 			FromNodeCode:   item.FromNodeCode,
 			BatchNo:        item.BatchNo,
 			IsActive:       item.IsActive,
+			Rev:            item.Rev,
 			ClaimedAt:      item.ClaimedAt,
 			FinishedAt:     item.FinishedAt,
 			CreatedAt:      item.CreatedAt,
@@ -280,13 +281,13 @@ func toHiTransitions(items []model.RuTransition, archivedAt *time.Time) []model.
 func toInstance(item model.RuInstance) model.Instance {
 	return model.Instance{
 		ID:               item.ID,
-		DefID:            item.DefID,
-		DefVersionID:     item.DefVersionID,
-		DefCode:          item.DefCode,
-		DefName:          item.DefName,
-		VersionNo:        item.VersionNo,
+		DeploymentID:     item.DeploymentID,
+		ProcDefID:        item.ProcDefID,
+		ProcDefCode:      item.ProcDefCode,
+		ProcDefName:      item.ProcDefName,
+		ProcDefRev:       item.ProcDefRev,
 		BusinessKey:      item.BusinessKey,
-		Title:            item.Title,
+		Name:             item.Name,
 		StarterID:        item.StarterID,
 		StarterName:      item.StarterName,
 		Status:           item.Status,
@@ -302,13 +303,13 @@ func toInstance(item model.RuInstance) model.Instance {
 func toInstanceFromHi(item model.HiInstance) model.Instance {
 	return model.Instance{
 		ID:               item.ID,
-		DefID:            item.DefID,
-		DefVersionID:     item.DefVersionID,
-		DefCode:          item.DefCode,
-		DefName:          item.DefName,
-		VersionNo:        item.VersionNo,
+		DeploymentID:     item.DeploymentID,
+		ProcDefID:        item.ProcDefID,
+		ProcDefCode:      item.ProcDefCode,
+		ProcDefName:      item.ProcDefName,
+		ProcDefRev:       item.ProcDefRev,
 		BusinessKey:      item.BusinessKey,
-		Title:            item.Title,
+		Name:             item.Name,
 		StarterID:        item.StarterID,
 		StarterName:      item.StarterName,
 		Status:           item.Status,
@@ -327,7 +328,7 @@ func toInstanceNodesFromRu(items []model.RuInstanceNode) []model.InstanceNode {
 		out = append(out, model.InstanceNode{
 			ID:            item.ID,
 			InstanceID:    item.InstanceID,
-			DefVersionID:  item.DefVersionID,
+			ProcDefID:     item.ProcDefID,
 			NodeCode:      item.NodeCode,
 			NodeName:      item.NodeName,
 			NodeType:      item.NodeType,
@@ -351,7 +352,7 @@ func toInstanceNodesFromHi(items []model.HiInstanceNode) []model.InstanceNode {
 		out = append(out, model.InstanceNode{
 			ID:            item.ID,
 			InstanceID:    item.InstanceID,
-			DefVersionID:  item.DefVersionID,
+			ProcDefID:     item.ProcDefID,
 			NodeCode:      item.NodeCode,
 			NodeName:      item.NodeName,
 			NodeType:      item.NodeType,
@@ -376,7 +377,7 @@ func toTasksFromRu(items []model.RuTask) []model.Task {
 			ID:             item.ID,
 			InstanceID:     item.InstanceID,
 			InstanceNodeID: item.InstanceNodeID,
-			DefVersionID:   item.DefVersionID,
+			ProcDefID:      item.ProcDefID,
 			NodeCode:       item.NodeCode,
 			NodeName:       item.NodeName,
 			TaskName:       item.TaskName,
@@ -391,6 +392,7 @@ func toTasksFromRu(items []model.RuTask) []model.Task {
 			FromNodeCode:   item.FromNodeCode,
 			BatchNo:        item.BatchNo,
 			IsActive:       item.IsActive,
+			Rev:            item.Rev,
 			ClaimedAt:      item.ClaimedAt,
 			FinishedAt:     item.FinishedAt,
 			CreatedAt:      item.CreatedAt,
@@ -407,7 +409,7 @@ func toTasksFromHi(items []model.HiTask) []model.Task {
 			ID:             item.ID,
 			InstanceID:     item.InstanceID,
 			InstanceNodeID: item.InstanceNodeID,
-			DefVersionID:   item.DefVersionID,
+			ProcDefID:      item.ProcDefID,
 			NodeCode:       item.NodeCode,
 			NodeName:       item.NodeName,
 			TaskName:       item.TaskName,
@@ -422,6 +424,7 @@ func toTasksFromHi(items []model.HiTask) []model.Task {
 			FromNodeCode:   item.FromNodeCode,
 			BatchNo:        item.BatchNo,
 			IsActive:       item.IsActive,
+			Rev:            item.Rev,
 			ClaimedAt:      item.ClaimedAt,
 			FinishedAt:     item.FinishedAt,
 			CreatedAt:      item.CreatedAt,
